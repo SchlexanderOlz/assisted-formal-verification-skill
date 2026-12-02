@@ -128,6 +128,26 @@ choices the plugin makes; each is general (not tied to a fixture) and can be rev
     rounding breaks; the main agent dropped it as `unwanted`, which put noise on the clean control.
     The only card without a business source is the `panic-free` card.
 
+## What a proof rests on and what it covers (added 2026-12-02, owner request, from the PDD Kit comparison)
+25. **Lean checks what each proof rests on.** `lp spec axioms` asks Lean, for every Bridge
+    theorem, which axioms it depends on (the check behind `#print axioms`) and which statement
+    it proves. A statement counts as proven only if the theorem named in `proof.theorem` has
+    exactly that statement as its type and rests on nothing beyond `propext`,
+    `Classical.choice` and `Quot.sound`. The text scan `lp spec sorry` caught 1 of 5 ways around
+    a proof in the test project (it missed a `private axiom`, an axiom with an attribute,
+    `native_decide`, and a theorem of another type), and it never looks at Aeneas's axioms in
+    `Generated/`. A check older than the Lean sources is stale: `lp validate` rejects
+    unconfirmed or refuted claims, the review header says what Lean found, and CI runs it.
+26. **The proven range covers every host input, and the boundary rejects the rest.** The full
+    spec's precondition is the unit's `validInput`. Step 8 evaluates it on every generated host
+    input and fails on any outside it, because a narrower precondition leaves real inputs
+    unproven. The binding takes numbers as `f64` and rejects NaN, fractions and out-of-range
+    values with an error before calling the core. Step 12 calls it with inputs just outside the
+    ranges, and `lp unit set --port` refuses the record unless all are rejected. Measured on the
+    binding of the full1 run, which had `i64` parameters: a NaN price gave a fee of 0, 4000.7 was
+    charged as 4000, and a price of 2e9 (proven only up to 1e9) returned a number, all without
+    an error.
+
 ## Open
 - Token caps per unit (spec §11) can't be measured from inside a session; the eval harness
   measures cost per run and per unit. Inside the skill the caps are proof attempts and loop rounds.

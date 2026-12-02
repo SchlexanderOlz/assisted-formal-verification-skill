@@ -111,9 +111,11 @@ question.
 
 **Steps 7–14, proving.** The statements are written in Lean before the port exists, against a
 stub with the final signatures, and frozen by hash. They are checked twice: executed on the
-same inputs as the host code, and translated back into plain words by an agent that sees only
-the statement. Then the logic is ported to Rust and proven through Charon and Aeneas, with
-no `sorry`. The old code is replaced only when the function's full spec is proven.
+same inputs as the host code (each of which must satisfy the statement's precondition), and
+translated back into plain words by an agent that sees only the statement. Then the logic is
+ported to Rust and proven through Charon and Aeneas, with no `sorry`: Lean itself confirms that
+every proof rests only on its three standard axioms. The Rust binding rejects any input outside
+the proven ranges. The old code is replaced only when the function's full spec is proven.
 
 ## What enforces what
 
@@ -122,7 +124,9 @@ no `sorry`. The old code is replaced only when the function's full spec is prove
 | Agent 1 never sees intent, Agent 2 never sees the body, the back-translator sees only the statement | `plugin/hooks/guard.py` (blocks the read) |
 | `Generated/` is never edited by hand, `Spec/` only in an initial run or on request | guard hook + `lp spec` hash lock |
 | JSON formats, outcome table, hashes, metrics, review | `lp` (deterministic, `plugin/scripts/lp.py`) |
-| No `sorry`, spec unchanged, `Generated/` reproducible | `lp ci install` adds a proof check to the host repo's CI |
+| No `sorry` or added axiom, each proof proves its statement | `lp spec axioms` (Lean's own check) |
+| The proven range covers every host input; the binding rejects the rest | `lp evalcheck` (step 8), `lp unit set --port` (step 12) |
+| No `sorry`, spec unchanged, `Generated/` reproducible | `lp ci install` adds these checks to the host repo's CI |
 
 ## What you get
 

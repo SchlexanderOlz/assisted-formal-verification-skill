@@ -20,6 +20,8 @@ Your job is also to make the inputs good enough that the rendered document needs
 - **Open items**: one line each with what blocks the proof; an open full spec blocks the
   switch-over, say so.
 - **Not run**: steps skipped because of `--through-step`, missing tools or caps.
+- **Proof check**: the header says what Lean's axiom check found. Run `lp spec axioms --run <run>`
+  after the last change to the Lean files, or the review calls the proofs unconfirmed.
 
 ## PR text
 ```

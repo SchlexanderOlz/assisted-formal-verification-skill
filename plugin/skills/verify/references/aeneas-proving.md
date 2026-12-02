@@ -416,7 +416,9 @@ same as in 3.5: `unfold count_below; step*; simpa using c_post`.
 #print axioms Bridge.count_below_correct  -- [propext, Classical.choice, Quot.sound]
 ```
 
-Any `sorryAx`, or axioms coming from unmodelled std functions, means the proof is not done.
+Any `sorryAx`, axioms coming from unmodelled std functions, or the auxiliary axiom that
+`native_decide` adds, means the proof is not done. `lp spec axioms` checks every Bridge theorem
+this way.
 
 ## 4. Errors met and their fixes
 

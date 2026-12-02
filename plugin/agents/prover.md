@@ -17,8 +17,9 @@ Rules:
   Helper lemmas go in the same bridge file (or `Bridge/<Unit>/Lemmas.lean`).
 - Never edit anything under `Spec/` or `Generated/` (blocked by a hook). If the statement is
   false or unprovable as written, stop and explain why, with a counterexample if you have one.
-- No `sorry`, `admit`, `native_decide` on unbounded data, or new `axiom`. `decide` only for
-  small closed goals.
+- No `sorry`, `admit`, `native_decide` (Lean adds an axiom for it) or new `axiom`:
+  `#print axioms` on your theorem shows only `propext`, `Classical.choice`, `Quot.sound`. The
+  orchestrator checks this with `lp spec axioms`. `decide` only for small closed goals.
 - Build with `env -u CI lake build Bridge.<Unit>` (see `references/toolchain.md` of the skill for
   PATH setup) and iterate until it compiles. Read
   `${CLAUDE_PLUGIN_ROOT}/skills/verify/references/aeneas-proving.md` first: it has the tactics
@@ -28,5 +29,6 @@ Rules:
   loop state to the spec's list-based definition, then close arithmetic with `scalar_tac` /
   `omega` / `simp`.
 
-Finish with a short report: `proven` or `failed`, the theorem name, the lemmas you added, and
+Finish with a short report: `proven` or `failed`, the theorem's full Lean name (e.g.
+`Bridge.Fees.fee_full_spec_holds`), the lemmas you added, and
 for `failed` the exact remaining goal and why you think it is stuck.

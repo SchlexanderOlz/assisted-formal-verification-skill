@@ -49,8 +49,9 @@ Arguments: `$ARGUMENTS`
    (with `--no-interrupt`: record it as an open question instead).
 3. **Generated layer** is Aeneas output only. Never edit it by hand; regenerate.
 4. **Bridge** is yours: rewire it freely after refactors, never touch the spec to make a proof go through.
-5. **No `sorry`** (and no `admit`, no new `axiom`) in checked proofs. Unproven statements go
-   to open items.
+5. **No `sorry`** (and no `admit`, no new `axiom`, no `native_decide`) in checked proofs:
+   every proof rests only on Lean's three standard axioms, and `lp spec axioms` has Lean check
+   that. Unproven statements go to open items.
 6. **bug! needs a concrete counterexample** from a property test. Opinions are not bugs.
 7. **Rust is never fixed to match buggy host code.** Intended differences are exactly the
    bug! counterexample regions.
@@ -195,14 +196,18 @@ again (counts as a loop round). Narrow properties are exempt.
 statements (`Spec/<Unit>/Statements.lean`, each a `def … : Prop` about the generated function
 named after the Rust signature of step 1). One statement per frozen card; the entry function
 gets one full functional statement: the frozen full spec of step 5 (current behaviour plus the
-bug! fixes, nothing else). Record the statements in `units/<unit>/statements.json`. Run the
+bug! fixes, nothing else) for every input that satisfies `validInput` (Defs.lean: exactly the
+valid ranges of `signature.md`). Record the statements in `units/<unit>/statements.json`. Run the
 step-8 check first and `lp spec freeze --run <run>` once it passes, so a fix in the
 definitions needs no re-freeze.
 
 **8. Consistency check across languages.** Dump the step-5 inputs with host outputs to JSON,
 evaluate the executable definitions on the same inputs (`lp evalcheck`, see `lean-spec.md`)
 and compare. Inputs inside a bug! region are compared with the intended value, all others
-with the host core. Any other difference → fix the definitions → step 7 again.
+with the host core. Any other difference → fix the definitions → step 7 again. The same check
+evaluates `validInput` on every input: these are inputs the host can pass, so each must satisfy
+it, or the proof would say nothing about them → widen `validInput` (or fix a generator that
+leaves `signature.md`) → step 7 again.
 
 **9. Back-translation.** `lp package --run <run> --unit <unit> --role backtranslate --all` builds one
 package per statement listed in `statements.json` (or `--statement <name>` for one). For each,
@@ -214,16 +219,24 @@ Record verdicts in `units/<unit>/statements.json`.
 
 **10. Port to Rust** (`references/port.md`). Pure core crate in the Aeneas subset, implementing
 the **intended** behaviour (bug! fixed). `overflow-checks = true`. Formatting/labels stay in
-the host.
+the host. The binding rejects every input outside `validInput` with an error (NaN, fractions,
+out-of-range values): the proofs cover nothing else.
 
 **11. Prove** (`references/toolchain.md`, `references/aeneas-proving.md`). Charon + Aeneas
 regenerate `Generated/`; spawn `lean-proof:prover` per statement (up to `proof_attempts`, pass
-the previous failure on retries). `lake build` must pass with no `sorry`. Unproven after the
-cap → `lp open-item add …` (outside the required build) and tell the owner in the review.
+the previous failure on retries). `lake build` must pass with no `sorry`. Record each proven
+statement in `statements.json` with its theorem (`proof.theorem`, full Lean name), then run
+`lp spec axioms --run <run>`: Lean confirms that each theorem proves exactly its statement and
+rests only on `propext`, `Classical.choice` and `Quot.sound` (no `sorry`, no axiom Aeneas
+emitted for an unmodelled std item, no `native_decide`). A statement that fails it is not
+proven: fix the proof or make it an open item. Run it again after any change to the Lean files
+(`lp validate` rejects a stale check). Unproven after the cap → `lp open-item add …` (outside
+the required build) and tell the owner in the review.
 
 **12. Scoped comparison.** Old host core vs Rust (through the binding) on seeded inputs. Every
 difference must fall in an intended-difference region; anything else is an unexplained
-difference for the owner. Never change Rust to match a host bug.
+difference for the owner. Never change Rust to match a host bug. Then call the facade with
+inputs just outside the proven ranges (`references/port.md`): every call must throw.
 
 **13. Switch-over** — only if the entry function's full functional spec is proven (not in
 open items). Host body → call into the core via the facade module; the existing host tests run

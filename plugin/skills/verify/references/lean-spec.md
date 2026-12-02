@@ -24,6 +24,9 @@ included (break long statements after `→` or `∧`, indent continuations).
   for the single properties. Keep it close to how a person would state the rule, not to how the
   host code is structured.
 - Everything must be computable with `#eval`.
+- `validInput`: one per unit, a `def … : Prop` over the Lean-native inputs that states exactly
+  the valid ranges of `signature.md` (comparisons, `∧`, `∀ x ∈ xs`), nothing narrower. The full
+  functional statement takes its precondition from it, and step 8 evaluates it on every input.
 
 `Statements.lean`:
 - `import Spec.<Unit>.Defs` and the generated module (`import Generated.<Crate>`).
@@ -32,8 +35,10 @@ included (break long statements after `→` or `∧`, indent continuations).
   `r` (converted to Lean-native types) equals the reference function's result". The two forms
   verified with this Aeneas version (`aeneas-proving.md` §2): `f args ⦃ v => P v ⦄` and
   `∃ v, f args = ok v ∧ P v`, with scalars as `.val` and slices as `xs.val.map (·.val)`.
-- Valid-input preconditions exactly as in `signature.md` (ranges that keep the arithmetic
-  within the Rust types).
+- The precondition is `validInput` on the converted inputs, e.g.
+  `∀ (p : U64) (s c : I64), validInput p.val s.val c.val → …`: the ranges of `signature.md`
+  that keep the arithmetic within the Rust types. The proof says nothing about inputs outside
+  it, so step 8 checks that every host input lies inside.
 - No `variable`, no `sorry`, no proofs in the spec layer.
 
 Before the port exists, make the statements typecheck against a **signature stub**: a Rust
@@ -56,16 +61,23 @@ namespaces, so each unit may have its own `validInput`).
    import Spec.<Unit>.Defs
    open Spec.<Unit>   -- or the namespace of the definitions
 
+   -- `validInput` is a `def … : Prop`: this lets `decide` evaluate it (one binder per argument)
+   instance (x : <input type>) : Decidable (validInput x) := by unfold validInput; infer_instance
+
    def cases : List (Nat × <input type>) := [(0, …), (1, …)]   -- generated from the JSON
 
    #eval do
      for (i, x) in cases do
-       IO.println s!"\{\"i\": {i}, \"out\": {toJsonish (reference x)}}"
+       IO.println s!"\{\"i\": {i}, \"valid\": {decide (validInput x)}, \"out\": {toJsonish (reference x)}}"
    ```
    (render the output exactly like the JSON `expected` values: numbers as numbers, lists as
    `[…]`, strings quoted).
 3. `lp evalcheck --unit <unit> --lean-file units/<unit>/EvalCheck.lean --expected units/<unit>/evalcheck.expected.json`
    Any mismatch → fix `Defs.lean` (off-by-one, half-open vs closed, rounding) → step 7 again.
+   Any `"valid": false` → `validInput` is narrower than what the host passes (widen it to the
+   ranges of `signature.md`), or a generator leaves `signature.md` (fix the generator) → step 7
+   again. For an entry function `lp evalcheck` also requires every row to print `valid` and the
+   full-spec statement to use `validInput`.
    Record `"eval_check": "pass"` in statements.json.
 
 ## Step 9: back-translation

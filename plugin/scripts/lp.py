@@ -12,6 +12,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from lpkit import axioms as axiomslib  # noqa: E402
 from lpkit import classify as classifylib  # noqa: E402
 from lpkit import evalcheck as evalchecklib  # noqa: E402
 from lpkit import mutation as mutationlib  # noqa: E402
@@ -85,7 +86,8 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--step", action="append", default=[], help="N=done|skipped|failed|not_run|cap_hit (repeatable)")
     s.add_argument("--assumption", action="append", default=[], help="what a statement assumes / does not cover (repeatable)")
     s.add_argument("--switch-over", help="JSON: {done, blocked_by, details}")
-    s.add_argument("--port", help="JSON: {crate, function, scoped_comparison, intended_differences, unexplained_differences}")
+    s.add_argument("--port", help="JSON: {crate, function, scoped_comparison, out_of_range, intended_differences, "
+                   "unexplained_differences}")
 
     s = sub.add_parser("package", help="build a blind agent's context package")
     s.add_argument("--run")
@@ -121,14 +123,17 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--lines", required=True, help="line range of the pure core, e.g. 10-48")
     s.add_argument("--equivalent", action="append", default=[], help="<mutant id>:<reason> (repeatable)")
 
-    s = sub.add_parser("spec", help="spec layer: freeze | check | stamp | unlock | lock | sorry | list")
-    s.add_argument("action", choices=["freeze", "check", "stamp", "unlock", "lock", "sorry", "list"])
+    s = sub.add_parser("spec", help="spec layer: freeze | check | stamp | unlock | lock | sorry | axioms | list "
+                       "(axioms: Lean checks which axioms every Bridge proof rests on; with --run also each "
+                       "statement marked proven, written to <run>/axioms.json)")
+    s.add_argument("action", choices=["freeze", "check", "stamp", "unlock", "lock", "sorry", "axioms", "list"])
     s.add_argument("--run")
     s.add_argument("--statement")
     s.add_argument("--text-file", help="plain-language back-translation for `stamp`")
     s.add_argument("--reason", default="initial run")
 
-    s = sub.add_parser("evalcheck", help="step 8: compare Lean #eval output with expected values")
+    s = sub.add_parser("evalcheck", help="step 8: compare Lean #eval output with expected values, and check that "
+                       "`validInput` holds on every input (entry functions)")
     s.add_argument("--run")
     s.add_argument("--unit", required=True)
     s.add_argument("--lean-file", required=True)
@@ -313,13 +318,21 @@ def main(argv: list[str] | None = None) -> int:
             hits = speclib.sorry_report(root, cfg)
             out("\n".join(hits) if hits else "no sorry/admit/axiom")
             return 1 if hits else 0
+        elif a.action == "axioms":
+            res = axiomslib.check(root, cfg, run_dir(root, a.run) if a.run else None)
+            text, ok = axiomslib.summary(res)
+            out(text)
+            return 0 if ok else 1
         else:
             out(speclib.compute(root, cfg))
     elif a.cmd == "evalcheck":
         rdir = run_dir(root, a.run)
         udir = unit_dir(rdir, a.unit)
         lean_dir = root / cfg["project"]["lean_dir"]
-        res = evalchecklib.run(lean_dir, Path(a.lean_file), Path(a.expected), udir / "evalcheck.json")
+        entry = load_json(udir / "unit.json", {}).get("kind") == "entry"
+        link = evalchecklib.precondition_link(root, cfg, udir, Path(a.lean_file)) if entry else []
+        res = evalchecklib.run(lean_dir, Path(a.lean_file), Path(a.expected), udir / "evalcheck.json",
+                               require_valid=entry, link_problems=link)
         if res["pass"]:
             runslib.mark_steps(rdir, a.unit, {"8": "done"})
         out(res)

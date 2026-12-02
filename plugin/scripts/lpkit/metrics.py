@@ -37,6 +37,12 @@ def is_kept(o: dict) -> bool:
     return o.get("outcome") in KEPT and not o.get("owner_review")
 
 
+def is_proven(stmt: dict) -> bool:
+    """Marked proven, and not refuted by Lean's axiom check (`lp spec axioms`)."""
+    proof = stmt.get("proof") if isinstance(stmt.get("proof"), dict) else {}
+    return proof.get("status") == "proven" and proof.get("axioms_ok") is not False
+
+
 def compute(units: list[dict], sorry_hits: list[str], open_items: list[dict]) -> dict:
     outcome_counts: Counter[str] = Counter()
     cards_total = 0
@@ -58,7 +64,7 @@ def compute(units: list[dict], sorry_hits: list[str], open_items: list[dict]) ->
         stmts = u.get("statements", [])
         statements += stmts
         if u.get("kind") == "entry" and any(
-            s.get("kind") == "full_functional" and (s.get("proof") or {}).get("status") == "proven" for s in stmts
+            s.get("kind") == "full_functional" and is_proven(s) for s in stmts
         ):
             full_proven += 1
         if u.get("mutation"):
@@ -68,7 +74,7 @@ def compute(units: list[dict], sorry_hits: list[str], open_items: list[dict]) ->
         owner += sum(1 for i in open_items if i.get("unit") == u["name"])
         owner += len((u.get("port") or {}).get("unexplained_differences", []))
         review_load[u["name"]] = owner
-    proven = sum(1 for s in statements if (s.get("proof") or {}).get("status") == "proven")
+    proven = sum(1 for s in statements if is_proven(s))
     return {
         "agreement_rate": round(len(matched) / cards_total, 4) if cards_total else None,
         "outcome_counts": dict(sorted(outcome_counts.items())),

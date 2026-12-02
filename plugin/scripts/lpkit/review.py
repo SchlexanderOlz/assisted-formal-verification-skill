@@ -45,6 +45,31 @@ BASIS = {"both": "code and sources agree", "candidate": "from the sources, the c
          "only_current": "the code's behaviour, no source says so"}
 
 
+def _status(stmt: dict) -> str:
+    proof = stmt.get("proof") or {}
+    if proof.get("status") == "proven" and proof.get("axioms_ok") is False:
+        return f"NOT proven (Lean's axiom check: {proof.get('axioms_why')})"
+    return STATUS.get(proof.get("status", "not_run"), proof.get("status"))
+
+
+def axioms_line(run: dict) -> str | None:
+    """One header line on what Lean says the proofs rest on (`lp spec axioms`)."""
+    claimed = [s for u in run.get("units", []) for s in u.get("statements", []) if (s.get("proof") or {}).get("status") == "proven"]
+    trust = run.get("axioms")
+    if not claimed and not trust:
+        return None
+    failed = [s for s in claimed if s["proof"].get("axioms_ok") is False]
+    unchecked = [s for s in claimed if s["proof"].get("axioms_ok") is None]
+    if failed or (trust and not trust.get("stale") and trust.get("extra_axioms")):
+        return (f"Proof check by Lean (`#print axioms`): **failed**. {len(failed)} statement(s) marked proven rest on "
+                "something other than Lean's standard axioms or are not proven by their theorem; see below.")
+    if unchecked or not trust or trust.get("stale"):
+        return ("Proof check by Lean (`#print axioms`): **not run on the current proofs**, so treat “proven” below "
+                "as unconfirmed.")
+    return ("Proof check by Lean (`#print axioms`): every proof rests only on Lean's three standard axioms (propext, "
+            "Classical.choice, Quot.sound): no `sorry`, no added axiom, no `native_decide`.")
+
+
 def _basis(stmt: dict, outcomes: dict) -> str:
     o = outcomes.get(stmt.get("outcome") or "")
     if not o:
@@ -76,7 +101,7 @@ def proven_section(units: list[dict], through_step: object) -> list[str]:
         out.append("")
         for s in stmts:
             bt = (s.get("back_translation") or {}).get("text") or s.get("summary") or "(no back-translation recorded)"
-            status = STATUS.get((s.get("proof") or {}).get("status", "not_run"), (s.get("proof") or {}).get("status"))
+            status = _status(s)
             line = (f"- {'**Full spec:** ' if s.get('kind') == 'full_functional' else ''}{' '.join(str(bt).split())}  \n"
                     f"  Proof: *{status}*. Content: {_basis(s, outcomes)}. `{str(s.get('name', '')).split('.')[-1]}`")
             if s.get("not_covered"):
@@ -119,6 +144,7 @@ def render(rdir: Path) -> str:
         f"Units: {', '.join(u['name'] for u in units)}. Steps run: 0–{run.get('through_step')}.",
         f"Outcomes: " + (", ".join(f"{k} {v}" for k, v in counts.items()) or "none") + ".",
         f"Items that need you: **{owner_total}**. Open items: {m.get('open_items', 0)}. `sorry` in checked proofs: {m.get('sorry_count', 0)}.",
+        *([axioms_line(run)] if axioms_line(run) else []),
         (f"Review mode: careful (every behaviour no source confirms is a question for you)." if run.get("review") == "careful" else
          f"Review mode: focused (you are asked only where a source and the code disagree; {m.get('kept_as_is', 0)} undocumented "
          "behaviours are kept as the code does them and listed at the end of the decisions; run with `--careful` to confirm each one)."),
@@ -236,8 +262,7 @@ def render(rdir: Path) -> str:
         out.append("")
         for s in u.get("statements", []):
             bt = s.get("back_translation") or {}
-            proof = s.get("proof") or {}
-            out.append(f"#### `{s['name']}` ({s.get('kind')}) — proof: {proof.get('status', 'not_run')}")
+            out.append(f"#### `{s['name']}` ({s.get('kind')}) — proof: {_status(s)}")
             if bt.get("text"):
                 out.append(f"{bt['text']}")
             for ex in bt.get("examples", []) or []:

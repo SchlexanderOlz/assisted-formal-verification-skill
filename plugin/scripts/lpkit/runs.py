@@ -9,6 +9,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
+from . import axioms as axiomslib
 from . import metrics as metricslib
 from . import spec as speclib
 from .common import CONFIG_REL, die, dump_json, load_json, now_iso, rel, state_dir
@@ -151,9 +152,23 @@ def unit_set(rdir: Path, unit: str, *, kind: str | None, pure_core: str | None, 
     if switch_over:
         info["switch_over"] = _json_arg(switch_over, "--switch-over")
     if port:
-        info["port"] = _json_arg(port, "--port")
+        info["port"] = check_port(_json_arg(port, "--port"))
     dump_json(udir / "unit.json", info)
     return info
+
+
+def check_port(port: dict) -> dict:
+    """Step 12 also proves the boundary: the binding rejects every input outside the proven ranges."""
+    if "scoped_comparison" not in port:
+        return port
+    oor = port.get("out_of_range")
+    if not isinstance(oor, dict) or not isinstance(oor.get("inputs"), int) or oor["inputs"] < 1:
+        die('--port: step 12 also calls the facade with inputs outside the proven ranges; record '
+            '"out_of_range": {"inputs": N, "rejected": N} (references/port.md)')
+    if oor.get("rejected") != oor["inputs"]:
+        die(f"--port: the binding accepted {oor['inputs'] - int(oor.get('rejected') or 0)} of {oor['inputs']} inputs "
+            "outside the proven ranges; make it reject them (references/port.md) and run step 12 again")
+    return port
 
 
 def mark_steps(rdir: Path, unit: str, steps: dict[str, str]) -> None:
@@ -338,6 +353,7 @@ def assemble(root: Path, cfg: dict, rdir: Path) -> dict:
         })
     open_items = load_json(rdir / "open-items.json", [])
     sorry = speclib.sorry_report(root, cfg)
+    trust = attach_axioms(rdir, units, speclib.lean_base(root, cfg))
     run = {
         "schema_version": SCHEMA_VERSION,
         "run_id": rdir.name,
@@ -351,11 +367,35 @@ def assemble(root: Path, cfg: dict, rdir: Path) -> dict:
         "units": units,
         "open_items": open_items,
         "sorry": sorry,
+        "axioms": trust,
         "metrics": metricslib.compute(units, sorry, open_items),
         "problems": problems,
     }
     dump_json(rdir / "run.json", run)
     return run
+
+
+def attach_axioms(rdir: Path, units: list[dict], lean_dir: Path) -> dict | None:
+    """Mark every statement a unit calls proven with what `lp spec axioms` found (`proof.axioms_ok`:
+    True, False, or None when no current check covers it). A check is stale once the Lean sources
+    it read have changed."""
+    trust = load_json(rdir / "axioms.json", None)
+    if trust is not None and trust.get("sources_hash") != axiomslib.sources_hash(lean_dir):
+        trust = {**trust, "stale": True}
+    claims = {} if not trust or trust.get("stale") else {(c.get("unit"), c.get("statement")): c for c in trust.get("claims", [])}
+    for u in units:
+        for s in u.get("statements", []):
+            proof = s.get("proof") if isinstance(s.get("proof"), dict) else None
+            if not proof or proof.get("status") != "proven":
+                continue
+            c = claims.get((u["name"], s.get("name")))
+            proof["axioms_ok"] = c["ok"] if c else None
+            if c and not c["ok"]:
+                proof["axioms_why"] = c["why"]
+    if trust is None:
+        return None
+    keep = ("pass", "stale", "standard_axioms", "theorems", "extra_axioms", "statements", "checked_at")
+    return {k: trust[k] for k in keep if k in trust}
 
 
 def validate(rdir: Path) -> list[str]:
@@ -367,4 +407,19 @@ def validate(rdir: Path) -> list[str]:
         out.append("review.md missing; run `lp review`")
     if run.get("sorry"):
         out.append(f"{len(run['sorry'])} sorry/admit/axiom in Spec/Bridge")
+    claimed = [(u["name"], s) for u in run.get("units", []) for s in u.get("statements", [])
+               if (s.get("proof") or {}).get("status") == "proven"]
+    for name, s in claimed:
+        if s["proof"].get("axioms_ok") is False:
+            out.append(f"{name}: {s['name']} is marked proven, but Lean's axiom check says {s['proof'].get('axioms_why')}")
+    unchecked = [s for _, s in claimed if s["proof"].get("axioms_ok") is None]
+    trust = run.get("axioms") or {}
+    if unchecked:
+        why = "the Lean sources changed after the last check" if trust.get("stale") else "no axiom check covers them"
+        out.append(f"{len(unchecked)} statements are marked proven, but {why}: run `lp spec axioms --run {run['run_id']}`, "
+                   "then `lp assemble`")
+    if not trust.get("stale"):
+        for b in trust.get("extra_axioms", []):
+            out.append(f"theorem {b['theorem']} rests on {', '.join(b['axioms'])} "
+                       "(only propext, Classical.choice and Quot.sound are allowed)")
     return out

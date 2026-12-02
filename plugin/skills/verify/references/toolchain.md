@@ -198,8 +198,10 @@ open Aeneas Aeneas.Std Result
 #print axioms Bridge.count_below_correct  -- [propext, Classical.choice, Quot.sound]
 ```
 
-`#print axioms` is the final check. A proof that depends on `sorryAx`, or on the `axiom`s that
-Aeneas emits for std items without a model, is not a proof.
+`#print axioms` is the final check, and `lp spec axioms` runs it for every Bridge theorem: it fails
+on anything beyond `propext`, `Classical.choice`, `Quot.sound`. A proof that depends on `sorryAx`,
+on the `axiom`s that Aeneas emits for std items without a model, or on `native_decide` (Lean
+v4.36 adds an auxiliary axiom for each use) is not a proof.
 
 ## Host bindings (napi-rs, Node 25)
 
@@ -239,20 +241,36 @@ overflow-checks = true
 use napi::bindgen_prelude::{Error, Result};
 use napi_derive::napi;
 
+/// A JS number as an integer in `lo..=hi`, or an error. The proofs cover only the valid inputs
+/// (`signature.md`, `validInput`): NaN, a fraction or a value out of range must fail here,
+/// instead of napi's conversion truncating it and the core running on it unproven.
+fn int_in(name: &str, x: f64, lo: i64, hi: i64) -> Result<i64> {
+    if x.is_finite() && x.fract() == 0.0 && x >= lo as f64 && x <= hi as f64 {
+        Ok(x as i64)
+    } else {
+        Err(Error::from_reason(format!("{name} = {x} is outside the verified inputs (an integer in {lo}..={hi})")))
+    }
+}
+
 /// Number of elements of `xs` strictly below `threshold` (verified: demo_core::count_below).
 #[napi]
-pub fn count_below(xs: Vec<u32>, threshold: u32) -> u32 {
+pub fn count_below(xs: Vec<f64>, threshold: f64) -> Result<u32> {
+    let xs = xs.iter().map(|&x| int_in("xs[i]", x, 0, u32::MAX as i64).map(|v| v as u32))
+        .collect::<Result<Vec<u32>>>()?;
+    let threshold = int_in("threshold", threshold, 0, u32::MAX as i64)? as u32;
     // A JS array has fewer than 2^32 elements, so the count fits in u32.
-    demo_core::count_below(&xs, threshold) as u32
+    Ok(demo_core::count_below(&xs, threshold) as u32)
 }
 
 /// Fee in cents (verified: demo_core::fee_cents, for amount * rate <= u64::MAX).
-/// `catch_unwind` turns a Rust panic (e.g. overflow outside the verified precondition)
-/// into a JS exception instead of aborting the process.
+/// `catch_unwind` turns a Rust panic into a JS exception instead of aborting the process.
 #[napi(catch_unwind)]
-pub fn fee_cents(amount_cents: i64, rate_bps: i64) -> Result<i64> {
-    let amount = u64::try_from(amount_cents).map_err(|_| Error::from_reason("amountCents < 0"))?;
-    let rate = u64::try_from(rate_bps).map_err(|_| Error::from_reason("rateBps < 0"))?;
+pub fn fee_cents(amount_cents: f64, rate_bps: f64) -> Result<i64> {
+    let amount = int_in("amountCents", amount_cents, 0, 1 << 53)? as u64;
+    let rate = int_in("rateBps", rate_bps, 0, 1 << 53)? as u64;
+    if amount.checked_mul(rate).is_none() {  // the rest of validInput: amount * rate fits in u64
+        return Err(Error::from_reason("amountCents * rateBps overflows: outside the verified inputs"));
+    }
     i64::try_from(demo_core::fee_cents(amount, rate)).map_err(|_| Error::from_reason("fee too large"))
 }
 ```
@@ -284,8 +302,11 @@ import { countBelow, feeCents } from './index.js';
 
 assert.equal(countBelow([1, 5, 3, 9], 4), 2);
 assert.equal(feeCents(100_000, 250), 2_500);
-// Outside the verified precondition (amount * rate overflows u64): a JS error, not a wrong number.
-assert.throws(() => feeCents(2 ** 53, 1_000_000));
+// Outside the verified inputs: a JS error, never a truncated, wrapped or guessed number.
+assert.throws(() => feeCents(2 ** 53, 1_000_000));  // amount * rate overflows u64
+assert.throws(() => feeCents(1000.5, 250));          // napi alone would read 1000
+assert.throws(() => countBelow([1, NaN], 4));        // napi alone would read NaN as 0
+assert.throws(() => countBelow([1, 2], -1));
 ```
 
 ```bash
@@ -295,14 +316,21 @@ npm run build        # 28 s cold → index.js (ESM loader), index.d.ts, demo-bin
 node test.mjs        # also works from TypeScript: Node 25 runs `node test.ts` directly
 ```
 
-- **Overflow checks.** Release builds wrap on overflow unless `overflow-checks = true`.
-  Without the setting, `feeCents(2**53, 1e6)` returned `518814677073081`; with it, it throws
-  `attempt to multiply with overflow`. Only the checked build matches the semantics Aeneas
-  proved: overflow means failure, never a wrong number.
+- **Overflow checks.** Release builds wrap on overflow unless `overflow-checks = true`. Measured
+  with an earlier version of this binding that did not check the precondition: without the
+  setting, `feeCents(2**53, 1e6)` returned `518814677073081`; with it, it threw `attempt to
+  multiply with overflow`. Only the checked build matches the semantics Aeneas proved: overflow
+  means failure, never a wrong number. The binding's own check now rejects that input first;
+  overflow checks stay as the second line of defence.
 - **Panics.** `#[napi(catch_unwind)]` turns a panic into a JS exception. Without it, a panic
   cannot cross the FFI boundary.
-- **Types.** Use JS-friendly types at the boundary (`u32`, `i64`, `Vec<u32>`, `Result<T>`) and
-  convert them to the core's types in the glue. The generated `index.d.ts` gives the TS host its
+- **Inputs: `f64` plus a check, never napi's integer types.** napi's own `u32`/`i64`
+  conversions never fail: they truncate a fraction and read NaN as 0. Measured on a binding with
+  `i64` parameters: a NaN price gave a fee of 0, a price of 4000.7 was charged as 4000, and a
+  price above the proven range returned a number, all without an error. So every number comes in
+  as `f64` (`Vec<f64>` for arrays) and becomes the core's integer type only through `int_in`,
+  with the ranges of `signature.md` (exactly `validInput`); a relational precondition (here
+  `amount * rate` fits in u64) is checked the same way. Results go back as `i64`/`u32`. The generated `index.d.ts` gives the TS host its
   types.
 - **The verified unit is the core.** Charon is never run on `bindings/`.
 

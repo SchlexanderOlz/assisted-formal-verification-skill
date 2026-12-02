@@ -16,6 +16,7 @@ verification/
   spec-unlocked                   present while the spec layer may be written
   runs/<run>/
     config.json  log.md  open-items.json  run.json  review.md  summary.md
+    axioms.json                   lp spec axioms --run (step 11): what Lean says each proof rests on
     scope.json                    step S: lp scope (candidate functions in the scope)
     selection.json                step S (you): every candidate, selected or skipped, with a reason
     units/<unit>/
@@ -39,7 +40,7 @@ verification/
 `pure_core {file, name, lines, extracted}`, `step0 {extracted, inputs, identical, details}`,
 `assumptions [..]` (what the unit's statements assume / don't cover, e.g. "the loader returns
 only confirmed rows", "rule X is enforced by caller Y"), `steps {"0": "done", …}`,
-`port {…}`, `switch_over {done, blocked_by, details}`.
+`port {…}` (step 12, incl. `out_of_range {inputs, rejected}`), `switch_over {done, blocked_by, details}`.
 
 ## Cards (Agents 1 and 2)
 See the agent definitions. `lp cards check` validates ids (`C1…`/`I1…`), kinds, evidence
@@ -114,15 +115,20 @@ List of `{id, unit, outcome, cards, summary, full_spec, frozen, owner_review, �
    "assumes": ["inputs are within the ranges of signature.md"], "not_covered": ["time-zone conversion (host)"],
    "eval_check": "pass",
    "back_translation": {"verdict": "match", "text": "plain-language text that went into the doc comment", "examples": [{"input": "…", "result": "…"}]},
-   "proof": {"status": "proven", "attempts": 1, "theorem": "Spec.Fees.fee_full_spec_holds"}}
+   "proof": {"status": "proven", "attempts": 1, "theorem": "Bridge.Fees.fee_full_spec_holds"}}
 ]
 ```
 `kind`: `full_functional` | `property` | `lemma`; `back_translation.verdict`: `match` |
 `mismatch` | `not_run`; `proof.status`: `proven` | `open` | `not_attempted` | `not_run`.
+A `proven` statement names its theorem's full Lean name in `proof.theorem`; `lp spec axioms`
+checks that this theorem's type is exactly the statement and that it rests only on Lean's
+standard axioms. `lp assemble` adds `proof.axioms_ok` (true, false, or null when no current
+check covers it).
 
 ## Step-8 expected file (`lp evalcheck --expected`)
 `[{"i": 0, "input": {…}, "expected": <value>, "region": null}]`; for inputs inside a bug!
-region set `"region": "<outcome id>"` and `expected` to the **intended** value.
+region set `"region": "<outcome id>"` and `expected` to the **intended** value. The Lean file
+prints one line per input: `{"i": 0, "valid": true, "out": <value>}` (`valid` = `validInput`).
 
 ## open-items.json (`lp open-item add`)
 `[{unit, statement, attempts, reason, summary, since}]`.

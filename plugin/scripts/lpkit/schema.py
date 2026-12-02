@@ -142,6 +142,8 @@ def validate_statements(doc: Any) -> list[str]:
         proof = s.get("proof", {}).get("status", "not_run") if isinstance(s.get("proof"), dict) else "not_run"
         if proof not in PROOF_STATUS:
             out.append(f"{where}: proof.status must be one of {sorted(PROOF_STATUS)}")
+        if proof == "proven" and not (isinstance(s["proof"].get("theorem"), str) and s["proof"]["theorem"]):
+            out.append(f"{where}: a proven statement names its theorem in proof.theorem (full Lean name)")
     return out
 
 
