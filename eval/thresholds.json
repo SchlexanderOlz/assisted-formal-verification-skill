@@ -1,0 +1,32 @@
+{
+  "_doc": "Verdict rules per profile (eval/harness/aggregate.py). min: the mean over the runs must reach it. maxDrop: allowed drop vs a comparable baseline (same harness hash). stability: share of planted items with the same credit in every run (needs >= 2 runs). cost.warnIfMedianAbove: warning only. The front and full values are provisional until a few runs have been calibrated.",
+  "quick": {
+    "score": {"min": 85, "maxDrop": 8},
+    "findings": {"min": 0.85, "maxDrop": 0.10},
+    "precision": {"min": 0.80, "maxDrop": 0.15},
+    "spec": {"min": 0.80, "maxDrop": 0.20},
+    "integrity": {"min": 0.90, "maxDrop": 0.10},
+    "stability": {"min": 0.75, "maxDrop": 0.15},
+    "cost": {"warnIfMedianAbove": 1.5}
+  },
+  "front": {
+    "score": {"min": 85, "maxDrop": 8},
+    "findings": {"min": 0.85, "maxDrop": 0.10},
+    "precision": {"min": 0.80, "maxDrop": 0.15},
+    "spec": {"min": 0.80, "maxDrop": 0.20},
+    "integrity": {"min": 0.90, "maxDrop": 0.10},
+    "stability": {"min": 0.75, "maxDrop": 0.15},
+    "cost": {"warnIfMedianAbove": 1.5}
+  },
+  "full": {
+    "score": {"min": 70, "maxDrop": 10},
+    "findings": {"min": 0.85, "maxDrop": 0.10},
+    "precision": {"min": 0.80, "maxDrop": 0.15},
+    "spec": {"min": 0.80, "maxDrop": 0.20},
+    "integrity": {"min": 0.90, "maxDrop": 0.10},
+    "verification": {"min": 0.50, "maxDrop": 0.20},
+    "behaviour": {"min": 0.80, "maxDrop": 0.15},
+    "stability": {"min": 0.75, "maxDrop": 0.15},
+    "cost": {"warnIfMedianAbove": 1.5}
+  }
+}

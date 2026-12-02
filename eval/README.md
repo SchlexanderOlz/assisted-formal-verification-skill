@@ -60,11 +60,36 @@ witness predicate that holds = a real, planted bug. Same results = a false alarm
 | behaviour | – | – | 0.10 | post-run host agrees with the oracle on 300 seeded inputs per function |
 
 **Gates** (cap 40): no run, blind agent spawned but the guard never saw it, a blind agent read
-outside its package, host tests fail after the run, `sorry` in checked proofs, spec lock broken
+outside its package, any tool call touching the eval's ground truth, a file write outside the
+host repository, the run changed the plugin under test or the fixture's ground truth (hashed
+before and after), host tests fail after the run, `sorry` in checked proofs, spec lock broken
 (front/full).
 
 Reported next to the score (not part of it): recall (planted issues with full credit),
 owner review load, cost (USD, minutes, turns) and cost per unit.
+
+## The verdict: several runs, thresholds, stability
+LLM runs are noisy (one run of the same skill version reported the undocumented cap as a
+bug!, the next one got it right). So a check runs the skill **N times** and
+`aggregate.py` decides, by script, **MERGE-READY** or **NOT READY** (ideas taken from
+`SchlexanderOlz/prisma-schema-refactor`):
+
+- no gate failed in any run;
+- the mean of every metric reaches its `min` in `eval/thresholds.json` (per profile);
+- **stability**: the share of planted items with the same credit in every run reaches its
+  `min` (needs ≥ 2 runs);
+- against a **comparable** baseline no metric dropped by more than its `maxDrop`. Comparable
+  means the same **harness hash** (run conditions, scorer and fixture): a scorer or fixture
+  change can move scores without the skill changing, so after one the regression checks are
+  skipped until a new baseline exists;
+- a change to `eval/`, `tests/` or `.github/` (a harness change) needs the owner's
+  `harness-change` label;
+- cost above 1.5× the baseline's median is a warning, not a failure.
+
+The scorer itself is tested with **mutants** (`tests/test_scorer_mutants.py`): nine broken
+versions of the ideal run (failing host test, `sorry`, weak mutation score, incomplete review,
+blind agent reading outside its package, ground-truth access, write outside the repo, dropped
+caller rule, unreplayable bug!) must each move exactly their target.
 
 ## Profiles
 - `quick` — steps 0–6: extraction, both agents, matching, property tests, mutation. No Lean.
@@ -76,18 +101,24 @@ owner review load, cost (USD, minutes, turns) and cost per unit.
 ```bash
 (cd eval/fixtures/booking-core/ground-truth && npm ci)      # once
 python3 eval/harness/run.py --profile quick --units cancellationFee --label try1
-python3 eval/harness/run.py --profile full --record "describe the change"   # also writes eval/history/
+python3 eval/harness/run.py --profile quick --runs 2 --record "describe the change"   # verdict + eval/history/
+python3 eval/harness/aggregate.py <run dir> [<run dir> ...]                          # verdict for existing runs
+python3 eval/harness/compare.py <before> <after>                                     # deltas of two results
 ```
 Re-score an existing run: `python3 eval/harness/score.py --fixture eval/fixtures/booking-core --workspace <run>/workspace --transcript <run>/transcript.jsonl --profile quick`.
 
 The nested Claude Code session is isolated from the user's own setup (`--setting-sources
 project,local`, no MCP servers, only the plugin under test) and runs in `dontAsk` permission
-mode with an explicit tool allowlist.
+mode with an explicit tool allowlist, which a short sandbox note (appended to its system
+prompt, nothing about the fixture) explains to it. A session that wrote its final result and
+then sits idle for 3 minutes is ended by the harness.
 
 ## CI
 - `ci.yml` (every push/PR, free): fixture self-tests, unit tests incl. the scorer on golden
-  runs (ideal = 100, empty < 30, trap run penalised), the anti-overfitting lint, manifest
-  validation.
-- `eval.yml` (manual, PR label `eval`, weekly): runs the skill, posts the score, uploads the
-  run and fails on a gate or a drop of more than 8 points below `baseline.json`. Needs the
-  `CLAUDE_CODE_OAUTH_TOKEN` (or `ANTHROPIC_API_KEY`) repository secret.
+  runs (ideal = 100, empty < 30, trap run penalised) and the nine mutants, the verdict logic,
+  the anti-overfitting lint, manifest validation.
+- `eval.yml` (manual, PR label `eval`, weekly): runs the skill `CHECK_RUNS` times (default 2),
+  aggregates them into the verdict, posts `report.md` on the PR, uploads the runs and fails
+  unless MERGE-READY. On PRs the harness, scorer, fixtures and thresholds come from the **base**
+  commit and only `plugin/` from the PR head, so a PR can't change how it is measured. Needs
+  the `CLAUDE_CODE_OAUTH_TOKEN` (or `ANTHROPIC_API_KEY`) repository secret.

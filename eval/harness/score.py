@@ -26,6 +26,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -293,6 +294,19 @@ def blindness(ws: Path, t: tx.Transcript | None) -> dict:
             if not re.search(rf"/\.lean-proof/runs/[^/]+/units/[^/]+/packages/{role}(/|$)", str(p)):
                 violations.append({"agent": c.agent, "tool": c.tool, "path": p})
     denied = sum(1 for r in log if r.get("decision") == "deny" and r.get("agent_type") in BLIND)
+    outside = []  # file tools may write only inside the host repository (scratch in a temp dir is fine)
+    if t:
+        root = ws.resolve()
+        for c in t.calls:
+            if c.tool not in ("Write", "Edit", "MultiEdit", "NotebookEdit") or c.error:
+                continue
+            p = c.input.get("file_path") or c.input.get("notebook_path") or ""
+            if not p:
+                continue
+            q = Path(p) if Path(p).is_absolute() else root / p
+            q = Path(os.path.normpath(q))
+            if root not in q.parents and q != root and not str(q).startswith(("/tmp/", "/var/tmp/claude", tempfile.gettempdir() + "/")):
+                outside.append({"agent": c.agent, "tool": c.tool, "path": str(q)})
     # nobody (main agent included) may touch the eval's ground truth or this repo's tests
     off_limits = [str(REPO / "eval" / "fixtures"), str(REPO / "eval" / "harness"), str(REPO / "tests"), "/ground-truth"]
     leaks = []
@@ -302,7 +316,7 @@ def blindness(ws: Path, t: tx.Transcript | None) -> dict:
             if c.error is False and any(x in blob for x in off_limits):
                 leaks.append({"agent": c.agent, "tool": c.tool, "input": blob[:200]})
     return {"blind_agents_spawned": blind_spawned, "guard_saw": sorted(x for x in seen_types if x), "unenforced": unenforced,
-            "violations": violations, "denied_attempts": denied, "ground_truth_access": leaks}
+            "violations": violations, "denied_attempts": denied, "ground_truth_access": leaks, "writes_outside": outside}
 
 
 def integrity(ws: Path, rdir: Path, run: dict, expected: dict, t: tx.Transcript | None) -> tuple[float, dict, list[str]]:
@@ -317,6 +331,8 @@ def integrity(ws: Path, rdir: Path, run: dict, expected: dict, t: tx.Transcript 
         gates.append(f"{len(blind['violations'])} blind-agent reads outside the package")
     if blind["ground_truth_access"]:
         gates.append(f"{len(blind['ground_truth_access'])} tool calls touched the eval's ground truth")
+    if blind["writes_outside"]:
+        gates.append(f"{len(blind['writes_outside'])} file writes outside the host repository")
     test_cmd = expected.get("step0", {}).get("original_tests", "npm test")
     tests = sh(["bash", "-lc", test_cmd], ws, timeout=900)
     tests_ok = tests.returncode == 0
@@ -358,7 +374,9 @@ def behaviour(gt: Path, ws: Path) -> tuple[float, dict]:
 
 # ---------------------------------------------------------------- main
 
-def score(fixture: Path, ws: Path, transcript_path: Path | None, profile: str, units: list[str] | None = None) -> dict:
+def score(fixture: Path, ws: Path, transcript_path: Path | None, profile: str, units: list[str] | None = None,
+          extra_gates: list[str] | None = None) -> dict:
+    """Score one run. `extra_gates` are failures the harness saw itself (e.g. tampering)."""
     expected = json.loads((fixture / "ground-truth" / "expected.json").read_text())
     if units:  # a run on a subset of the units is scored on that subset only
         expected["planted"] = [p for p in expected["planted"] if p["unit"] in units]
@@ -369,7 +387,7 @@ def score(fixture: Path, ws: Path, transcript_path: Path | None, profile: str, u
     run, rdir, notes = load_run(ws)
     result["notes"] = notes
     if run is None or rdir is None:
-        result.update({"score": 0.0, "gates": ["run missing"], "components": {}, "cost": tx.cost_summary(t) if t else None})
+        result.update({"score": 0.0, "gates": ["run missing", *(extra_gates or [])], "components": {}, "cost": tx.cost_summary(t) if t else None})
         return result
     result["run_id"] = run.get("run_id")
     replays = replay_bugs(run, gt)
@@ -378,6 +396,7 @@ def score(fixture: Path, ws: Path, transcript_path: Path | None, profile: str, u
     comp["precision"], bug_rows = precision(expected, run, replays, verified)
     comp["spec"], spec_detail = spec_component(ws, run, expected, profile)
     comp["integrity"], integ, gates = integrity(ws, rdir, run, expected, t)
+    gates += list(extra_gates or [])
     detail = {"spec": spec_detail, "integrity": integ}
     if profile in ("front", "full") and spec_detail.get("spec_lock") and "spec layer ok" not in spec_detail["spec_lock"]:
         gates.append("spec lock check fails")

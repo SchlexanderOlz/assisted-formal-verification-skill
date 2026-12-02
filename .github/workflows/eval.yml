@@ -1,8 +1,15 @@
 name: eval
 
-# Runs the skill with Claude on the trial fixture and scores it (accuracy rating 0-100).
-# Costs money: runs only on manual dispatch, on PRs labelled `eval`, and weekly.
+# Runs the skill with Claude on a trial fixture, scores each run and decides a verdict
+# (MERGE-READY / NOT READY, eval/thresholds.json). Costs money: runs only on manual dispatch, on
+# PRs labelled `eval`, and weekly.
 # Needs one repository secret: CLAUDE_CODE_OAUTH_TOKEN (from `claude setup-token`) or ANTHROPIC_API_KEY.
+# Optional repository variable CHECK_RUNS (default 2): independent runs per check (stability).
+#
+# On PRs the harness, scorer, fixtures and thresholds come from the BASE commit; only plugin/
+# comes from the PR head, so a PR can't make itself pass by changing how it is measured.
+# A PR that changes eval/, tests/ or .github/ is a harness change and needs the owner's
+# `harness-change` label to get MERGE-READY.
 on:
   workflow_dispatch:
     inputs:
@@ -14,8 +21,11 @@ on:
         default: quick
         type: choice
         options: [quick, front, full]
+      runs:
+        description: independent runs (stability needs >= 2)
+        default: "2"
       units:
-        description: comma-separated subset of units (empty = all)
+        description: comma-separated subset of units (empty = the skill selects within the scope)
         default: ""
       model:
         description: model of the orchestrator
@@ -41,13 +51,23 @@ jobs:
     env:
       FIXTURE: ${{ inputs.fixture || 'booking-core' }}
       PROFILE: ${{ inputs.profile || 'quick' }}
+      RUNS: ${{ inputs.runs || vars.CHECK_RUNS || '2' }}
       UNITS: ${{ inputs.units || '' }}
       MODEL: ${{ inputs.model || 'opus' }}
       LP_EVAL_RUNS: ${{ github.workspace }}/../eval-runs
       CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
     steps:
-      - uses: actions/checkout@v7
+      - name: Harness (base commit on PRs)
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.base.sha || github.sha }}
+      - name: Skill under test (PR head)
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          path: head
+          fetch-depth: 0
       - uses: actions/setup-node@v7
         with:
           node-version: 24
@@ -56,6 +76,16 @@ jobs:
         run: |
           if [ -z "$CLAUDE_CODE_OAUTH_TOKEN" ] && [ -z "$ANTHROPIC_API_KEY" ]; then
             echo "::error::Set the CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY repository secret to run evals."; exit 1
+          fi
+      - name: Harness change without the owner's label?
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          LABELLED: ${{ contains(github.event.pull_request.labels.*.name, 'harness-change') }}
+        run: |
+          if git -C head diff --name-only "$BASE...$HEAD" | grep -qE '^(eval/|tests/|\.github/)' && [ "$LABELLED" != "true" ]; then
+            echo "HARNESS_FLAG=--harness-change-unlabelled" >> "$GITHUB_ENV"
           fi
       - name: Install Claude Code
         run: npm install -g @anthropic-ai/claude-code@2.1.334
@@ -66,31 +96,42 @@ jobs:
           path: |
             ~/.elan
             ~/.cache/lean-proof-toolchain
-          key: lean-proof-toolchain-${{ hashFiles('plugin/toolchain/versions.env') }}
+          key: lean-proof-toolchain-${{ hashFiles('head/plugin/toolchain/versions.env') }}
       - name: Install toolchain
         if: env.PROFILE != 'quick'
-        run: bash plugin/toolchain/install.sh
+        run: bash head/plugin/toolchain/install.sh
       - name: Install fixture dependencies
         run: (cd "eval/fixtures/$FIXTURE/ground-truth" && npm ci --no-audit --no-fund)
-      - name: Run and score the skill
+      - name: Run and score
         run: |
-          python3 eval/harness/run.py --fixture "$FIXTURE" --profile "$PROFILE" --model "$MODEL" ${UNITS:+--units "$UNITS"} --label ci
-          RUN=$(ls -d "$LP_EVAL_RUNS/$FIXTURE"/*-ci | tail -1)
-          echo "RUN=$RUN" >> "$GITHUB_ENV"
-          cat "$RUN/summary.md" >> "$GITHUB_STEP_SUMMARY"
-      - name: Upload run (workspace, transcript, score)
+          python3 eval/harness/run.py --fixture "$FIXTURE" --profile "$PROFILE" --runs "$RUNS" --model "$MODEL" \
+            --plugin head/plugin --label ci ${UNITS:+--units "$UNITS"} || true
+      - name: Aggregate into a verdict
+        run: |
+          shopt -s nullglob
+          RUNDIRS=("$LP_EVAL_RUNS/$FIXTURE"/*-ci "$LP_EVAL_RUNS/$FIXTURE"/*-ci-r[0-9]*)
+          REPORT="$LP_EVAL_RUNS/$FIXTURE/ci-report"
+          echo "REPORT=$REPORT" >> "$GITHUB_ENV"
+          set +e
+          python3 eval/harness/aggregate.py "${RUNDIRS[@]}" --out "$REPORT" ${HARNESS_FLAG:-}
+          echo "VERDICT_EXIT=$?" >> "$GITHUB_ENV"
+          cat "$REPORT/report.md" >> "$GITHUB_STEP_SUMMARY" 2>/dev/null
+          exit 0
+      - name: Upload runs (workspaces, transcripts, scores, report)
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: eval-${{ env.PROFILE }}-${{ github.run_id }}
+          name: eval-${{ env.FIXTURE }}-${{ env.PROFILE }}-${{ github.run_id }}
           path: |
-            ${{ env.RUN }}
-            !${{ env.RUN }}/workspace/node_modules
+            ${{ env.LP_EVAL_RUNS }}
+            !${{ env.LP_EVAL_RUNS }}/**/node_modules
           retention-days: 30
       - name: Comment on the PR
-        if: github.event_name == 'pull_request' && always() && env.RUN != ''
+        if: github.event_name == 'pull_request' && always() && env.REPORT != ''
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh pr comment ${{ github.event.pull_request.number }} --body-file "$RUN/summary.md"
-      - name: Gate (no failed gates, no regression below the baseline)
-        run: python3 eval/harness/gate.py --score "$RUN/score.json"
+        run: gh pr comment ${{ github.event.pull_request.number }} --body-file "$REPORT/report.md" --edit-last || gh pr comment ${{ github.event.pull_request.number }} --body-file "$REPORT/report.md"
+      - name: Verdict (MERGE-READY or fail)
+        run: |
+          cat "$REPORT/verdict.txt"
+          test "$VERDICT_EXIT" = "0"

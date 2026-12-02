@@ -2,12 +2,15 @@
 """Run the lean-proof skill headless on a fixture and score the result.
 
     python3 eval/harness/run.py --fixture booking-core --profile quick [--units findFreeSlots,cancellationFee]
-                                [--model opus] [--max-budget-usd 30] [--timeout-min 90]
-                                [--permission-mode dontAsk] [--label try-x] [--record "what changed"]
+                                [--runs 3] [--model opus] [--max-budget-usd 30] [--timeout-min 90]
+                                [--plugin <dir>] [--permission-mode dontAsk] [--label try-x]
+                                [--record "what changed"]
 
 Each run gets <runs root>/<fixture>/<UTC time>-<profile>[-<label>]/ with the workspace (a fresh
 copy of the fixture, git-initialised), a snapshot of the plugin under test, prompt.txt,
-transcript.jsonl, stderr.log, score.json and summary.md.
+transcript.jsonl, stderr.log, score.json and summary.md. With --runs N the N runs go in parallel
+(label suffix -r1 … -rN) and `aggregate.py` turns them into one report and a verdict
+(MERGE-READY / NOT READY); the exit code is the verdict's.
 
 Isolation of the nested Claude Code session:
 - runs root outside the user's home ($LP_EVAL_RUNS, default /var/tmp/lean-proof-eval/runs; on CI
@@ -15,7 +18,10 @@ Isolation of the nested Claude Code session:
   under $HOME would pick up the user's personal instructions;
 - no user settings, plugins or MCP servers; only the plugin snapshot (--plugin-dir);
 - LP_DENY_PATHS makes the guard hook refuse any access to this repo's eval/ and tests/;
-- permissions: `dontAsk` with an explicit allowlist (nothing outside the list runs).
+- permissions: `dontAsk` with an explicit allowlist (nothing outside the list runs), explained to
+  the run by SANDBOX_NOTE (appended to its system prompt; it says nothing about the fixture);
+- tamper checks: the run must not change the plugin snapshot it is tested with or the fixture's
+  ground truth (hashed before and after; a change is a gate).
 """
 from __future__ import annotations
 
@@ -26,6 +32,8 @@ import os
 import shutil
 import subprocess
 import sys
+import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -34,15 +42,26 @@ sys.path.insert(0, str(HERE))
 
 import score as scorer  # noqa: E402
 
+ALLOWED_COMMANDS = (
+    "npm", "npx", "node", "python3", "python", "git", "ls", "cat", "head", "tail", "wc", "mkdir", "cp", "mv",
+    "diff", "grep", "find", "sed", "awk", "jq", "echo", "printf", "test", "cd", "which", "sort", "uniq", "touch",
+    "cargo", "rustc", "rustup", "lake", "lean", "elan", "charon", "aeneas", "timeout", "env", "source", "tee", "xargs",
+)
 ALLOWED_TOOLS = [
     "Read", "Grep", "Glob", "Edit", "Write", "MultiEdit", "NotebookEdit", "TodoWrite", "Agent", "Task", "Skill",
-    *[f"Bash({c} *)" for c in (
-        "npm", "npx", "node", "python3", "python", "git", "ls", "cat", "head", "tail", "wc", "mkdir", "cp", "mv",
-        "diff", "grep", "find", "sed", "awk", "jq", "echo", "printf", "test", "cd", "which", "sort", "uniq", "touch",
-        "cargo", "rustc", "rustup", "lake", "lean", "elan", "charon", "aeneas", "timeout", "env", "source", "tee", "xargs",
-    )],
+    *[f"Bash({c} *)" for c in ALLOWED_COMMANDS],
     "Bash(pwd)", "Bash(true)",
 ]
+# Tells the headless run what the sandbox allows (as prisma-schema-refactor's harness does). It must
+# never mention the fixture: no function names, domain words or expected findings.
+SANDBOX_NOTE = "\n".join([
+    "This is a non-interactive evaluation run. Nobody can answer questions or approve permissions.",
+    "Shell access is restricted: a Bash command runs only if every part of it starts with one of: "
+    + ", ".join(ALLOWED_COMMANDS) + ". Shell loops, subshells, command substitution and rm are denied, "
+    "so issue one simple command per call. Use Read/Write/Edit/Glob/Grep for files (Write creates parent directories).",
+    "Where the skill says to ask the owner, put the question into the review document instead and finish the run.",
+])
+IDLE_AFTER_RESULT_S = 180  # a session that wrote its final result and then sits idle this long is ended
 
 PROMPT = """/lean-proof:verify {units} --through-step {through} --no-interrupt
 
@@ -70,6 +89,78 @@ def toolchain_env() -> dict[str, str]:
     return env
 
 
+def tree_hash(path: Path, skip: tuple[str, ...] = ("node_modules", "__pycache__", ".replays.json")) -> str:
+    """sha256 over the relative paths and bytes of every file below `path` (skipping `skip` names)."""
+    import hashlib
+
+    h = hashlib.sha256()
+    if path.is_dir():
+        for f in sorted(x for x in path.rglob("*") if x.is_file() and not any(part in skip for part in x.relative_to(path).parts)):
+            h.update(str(f.relative_to(path)).encode() + b"\0" + f.read_bytes() + b"\0")
+    return h.hexdigest()
+
+
+def harness_hash(fixture: Path) -> str:
+    """What makes two scores comparable: the run conditions, the scorer and the fixture.
+
+    A baseline counts for regression checks only when its harness hash equals the current one
+    (prisma-schema-refactor's harnessHash idea): a scorer or fixture change can move scores
+    without the skill changing.
+    """
+    import hashlib
+
+    h = hashlib.sha256()
+    for f in ("run.py", "score.py", "transcript.py"):
+        h.update(f.encode() + b"\0" + (HERE / f).read_bytes() + b"\0")
+    h.update(tree_hash(fixture).encode())
+    return h.hexdigest()[:16]
+
+
+def plugin_version(plugin_src: Path) -> dict:
+    def git(*args: str) -> str:
+        out = subprocess.run(["git", "-C", str(plugin_src), *args], capture_output=True, text=True)
+        return out.stdout.strip() if out.returncode == 0 else ""
+    return {"commit": git("rev-parse", "--short", "HEAD"), "dirty": bool(git("status", "--porcelain", "--", ".")),
+            "tree": tree_hash(plugin_src)[:16]}
+
+
+def _last_event_is_result(path: Path) -> bool:
+    try:
+        with path.open("rb") as fh:
+            fh.seek(max(0, path.stat().st_size - 65536))
+            lines = [x for x in fh.read().decode("utf-8", "replace").splitlines() if x.strip()]
+        return bool(lines) and json.loads(lines[-1]).get("type") == "result"
+    except (OSError, ValueError):
+        return False
+
+
+def run_claude(cmd: list[str], ws: Path, out: Path, env: dict[str, str], timeout_min: float) -> tuple[object, str | None]:
+    """Run the nested session; end it on timeout or when it lingers after its final result."""
+    tpath = out / "transcript.jsonl"
+    with tpath.open("w") as so, (out / "stderr.log").open("w") as se:
+        proc = subprocess.Popen(cmd, cwd=ws, stdin=subprocess.DEVNULL, stdout=so, stderr=se, env=env)
+        deadline = time.monotonic() + timeout_min * 60
+        while True:
+            try:
+                return proc.wait(timeout=15), None
+            except subprocess.TimeoutExpired:
+                pass
+            reason = None
+            if time.monotonic() > deadline:
+                reason = "timeout"
+            elif time.time() - tpath.stat().st_mtime > IDLE_AFTER_RESULT_S and _last_event_is_result(tpath):
+                reason = "idle-after-result"
+            if reason:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=30)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait()
+                return reason, ("ended after the timeout" if reason == "timeout"
+                                else f"no output for {IDLE_AFTER_RESULT_S} s after the final result; ended by the harness")
+
+
 def prepare(fixture: Path, ws: Path, env: dict[str, str]) -> None:
     shutil.copytree(fixture / "workspace", ws, ignore=shutil.ignore_patterns("node_modules", ".lean-proof", "verification"))
     git = ["git", "-c", "user.name=eval", "-c", "user.email=eval@localhost"]
@@ -95,7 +186,12 @@ def main() -> int:
     ap.add_argument("--record", help="write a history entry with this description (eval/history/)")
     ap.add_argument("--dry-run", action="store_true", help="prepare the workspace and print the command only")
     ap.add_argument("--keep-build", action="store_true", help="keep .lake (≈7 GB, Mathlib) and cargo target/ after scoring")
+    ap.add_argument("--runs", type=int, default=1, help="independent runs (in parallel), aggregated into one verdict")
+    ap.add_argument("--plugin", type=Path, default=REPO / "plugin", help="plugin directory under test (CI: the PR head's plugin/)")
+    ap.add_argument("--out", type=Path, help=argparse.SUPPRESS)  # set by the parent of a --runs N batch
     a = ap.parse_args()
+    if a.runs > 1:
+        return run_batch(a)
 
     fixture = REPO / "eval" / "fixtures" / a.fixture
     meta = json.loads((fixture / "fixture.json").read_text())
@@ -103,13 +199,15 @@ def main() -> int:
     through = scorer.PROFILES[a.profile]["through_step"]
     units = [u for u in meta["units"] if not a.units or u["name"] in a.units.split(",")]
     stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%d-%H%M%S")
-    out = runs_root() / a.fixture / f"{stamp}-{a.profile}{('-' + a.label) if a.label else ''}"
+    out = a.out or runs_root() / a.fixture / f"{stamp}-{a.profile}{('-' + a.label) if a.label else ''}"
     if REPO in out.resolve().parents or Path.home() in out.resolve().parents:
         print(f"warning: {out} is inside the repo or $HOME; ancestor CLAUDE.md files will leak into the run", file=sys.stderr)
     ws = out / "workspace"
     out.mkdir(parents=True)
     plugin = out / "plugin"
-    shutil.copytree(REPO / "plugin", plugin, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+    version = plugin_version(a.plugin)  # at start: the repo may move on while the run is going
+    hhash = harness_hash(fixture)
+    shutil.copytree(a.plugin, plugin, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
     env = toolchain_env()
     env["LP_DENY_PATHS"] = os.pathsep.join(str(REPO / p) for p in ("eval/fixtures", "eval/harness", "tests", ".git"))
     prepare(fixture, ws, env)
@@ -135,6 +233,7 @@ def main() -> int:
         "--no-session-persistence",
         "--permission-mode", a.permission_mode,
         "--max-budget-usd", str(budget),
+        "--append-system-prompt", SANDBOX_NOTE,
     ]
     if a.permission_mode == "dontAsk":
         cmd += ["--allowedTools", " ".join(ALLOWED_TOOLS)]
@@ -143,20 +242,19 @@ def main() -> int:
         print(json.dumps({"out": str(out), "cmd": cmd}, indent=2))
         return 0
 
+    guarded = {"the plugin under test": plugin, "the fixture's ground truth": fixture / "ground-truth"}
+    before = {k: tree_hash(v) for k, v in guarded.items()}
     started = dt.datetime.now(dt.timezone.utc)
-    with (out / "transcript.jsonl").open("w") as so, (out / "stderr.log").open("w") as se:
-        try:
-            proc = subprocess.run(cmd, cwd=ws, stdin=subprocess.DEVNULL, stdout=so, stderr=se, env=env, timeout=timeout_min * 60)
-            exit_code = proc.returncode
-        except subprocess.TimeoutExpired:
-            exit_code = "timeout"
+    exit_code, ended = run_claude(cmd, ws, out, env, timeout_min)
     elapsed = (dt.datetime.now(dt.timezone.utc) - started).total_seconds() / 60
+    tampered = [f"the run changed {k}" for k, v in guarded.items() if tree_hash(v) != before[k]]
 
     covered = [u["name"] for u in units] if a.units else None
-    result = scorer.score(fixture, ws, out / "transcript.jsonl", a.profile, covered)
-    result["harness"] = {"exit": exit_code, "wall_min": round(elapsed, 1), "model": a.model, "budget_usd": budget,
+    result = scorer.score(fixture, ws, out / "transcript.jsonl", a.profile, covered, extra_gates=tampered)
+    result["harness"] = {"exit": exit_code, "ended": ended, "wall_min": round(elapsed, 1), "model": a.model, "budget_usd": budget,
                          "permission_mode": a.permission_mode, "units": [u["name"] for u in units], "label": a.label,
-                         "plugin_commit": subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=REPO, capture_output=True, text=True).stdout.strip()}
+                         "plugin_commit": version["commit"], "plugin_dirty": version["dirty"], "plugin_tree": version["tree"],
+                         "harness_hash": hhash}
     (out / "score.json").write_text(json.dumps(result, indent=2, ensure_ascii=False) + "\n")
     if not a.keep_build:  # Mathlib alone unpacks to ~7 GB per Lean project
         for big in [*ws.glob("verification/**/.lake"), *ws.glob("verification/**/target"), ws / ".stryker-tmp"]:
@@ -173,6 +271,37 @@ def main() -> int:
                       "harness": result["harness"], "run_dir": str(out), "date": stamp})
         (hist / f"{stamp}-{a.fixture}-{a.profile}.json").write_text(json.dumps(entry, indent=2, ensure_ascii=False) + "\n")
     return 0
+
+
+def run_batch(a: argparse.Namespace) -> int:
+    """--runs N: N independent runs in parallel, then one aggregated report and verdict."""
+    import aggregate
+
+    stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%d-%H%M%S")
+    base = f"{stamp}-{a.profile}{('-' + a.label) if a.label else ''}"
+    outs = [runs_root() / a.fixture / f"{base}-r{i}" for i in range(1, a.runs + 1)]
+    passthrough = ["--fixture", a.fixture, "--profile", a.profile, "--model", a.model, "--permission-mode", a.permission_mode,
+                   "--plugin", str(a.plugin)]
+    for flag, val in (("--units", a.units), ("--max-budget-usd", a.max_budget_usd), ("--timeout-min", a.timeout_min)):
+        if val:
+            passthrough += [flag, str(val)]
+    if a.keep_build:
+        passthrough.append("--keep-build")
+
+    def one(i: int) -> int:
+        out = outs[i]
+        with open(str(out) + ".log", "w") as log:
+            return subprocess.run([sys.executable, str(HERE / "run.py"), *passthrough, "--label", f"{a.label}-r{i + 1}".lstrip("-"), "--out", str(out)],
+                                  stdout=log, stderr=subprocess.STDOUT).returncode
+
+    outs[0].parent.mkdir(parents=True, exist_ok=True)
+    with ThreadPoolExecutor(max_workers=a.runs) as pool:
+        list(pool.map(one, range(a.runs)))
+    report_dir = runs_root() / a.fixture / f"{base}-report"
+    argv = [str(o) for o in outs] + ["--out", str(report_dir)]
+    if a.record:
+        argv += ["--record", a.record]
+    return aggregate.main(argv)
 
 
 if __name__ == "__main__":

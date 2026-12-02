@@ -12,3 +12,5 @@
 - Nested runs use `dontAsk` with an allowlist (`eval/harness/run.py`), never bypassed
   permissions on a developer machine.
 - Toolchain (Lean, Aeneas, Charon): `bash plugin/toolchain/install.sh`, then `source plugin/toolchain/env.sh`.
+- Changes to `eval/`, `tests/` or `.github/` are harness changes: say so in the PR and ask the
+  owner for the `harness-change` label. The PR eval measures with the base commit's harness.
