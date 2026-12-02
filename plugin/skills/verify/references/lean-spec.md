@@ -25,7 +25,9 @@ Project setup, imports and naming of generated functions: `references/toolchain.
 - `import Spec.<Unit>.Defs` and the generated module (`import Generated.<Crate>`).
 - One `def <name> : Prop` per frozen card; for an entry function exactly one
   `<fn>_full_spec` of the form "for all valid inputs, the generated function returns `.ok r` and
-  `r` (converted to Lean-native types) equals the reference function's result".
+  `r` (converted to Lean-native types) equals the reference function's result". The two forms
+  verified with this Aeneas version (`aeneas-proving.md` §2): `f args ⦃ v => P v ⦄` and
+  `∃ v, f args = ok v ∧ P v`, with scalars as `.val` and slices as `xs.val.map (·.val)`.
 - Valid-input preconditions exactly as in `signature.md` (ranges that keep the arithmetic
   within the Rust types).
 - No `variable`, no `sorry`, no proofs in the spec layer.
