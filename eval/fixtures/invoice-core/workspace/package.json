@@ -1,0 +1,15 @@
+{
+  "name": "consulting-billing",
+  "version": "2.3.1",
+  "private": true,
+  "type": "module",
+  "description": "Billing backend of a one-person IT consultancy: invoice lines from recorded time, early-payment discount, deposit invoices.",
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3",
+    "vitest": "4.1.12"
+  }
+}

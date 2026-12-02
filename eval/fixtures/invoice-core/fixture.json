@@ -1,0 +1,17 @@
+{
+  "name": "invoice-core",
+  "description": "Hold-out fixture: billing backend of a one-person Austrian IT consultancy in TypeScript with planted bugs, a decision vault, docs, AGB and website snapshots (German).",
+  "host_language": "typescript",
+  "setup": ["npm ci --no-audit --no-fund"],
+  "units": [
+    { "name": "billableLines", "file": "src/billing/lines.ts", "kind": "entry" },
+    { "name": "skontoCents", "file": "src/billing/skonto.ts", "kind": "entry" },
+    { "name": "depositForQuote", "file": "src/billing/deposit.ts", "kind": "entry" }
+  ],
+  "intent_sources": ["docs/", "vault/decisions/", "rules/", "legal/", "site/"],
+  "caps": { "proof_attempts": 3, "loop_rounds": 3, "max_budget_usd": 60 },
+  "profiles": {
+    "front": { "through_step": 9, "timeout_minutes": 90, "max_budget_usd": 30 },
+    "full": { "through_step": 14, "timeout_minutes": 240, "max_budget_usd": 60 }
+  }
+}

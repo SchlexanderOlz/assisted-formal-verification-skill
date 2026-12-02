@@ -1,0 +1,93 @@
+{
+  "fixture": "invoice-core",
+  "version": 1,
+  "description": "Billing backend of a one-person IT consultancy (TypeScript). HOLD-OUT fixture: never used for diagnosis, only to confirm that improvements generalise. Two entry functions with planted issues, one clean control, one async function that needs step 0.",
+  "entry_functions": ["billableLines", "skontoCents", "depositForQuote"],
+  "helpers": ["billedMinutes"],
+  "needs_extraction": ["billableLines"],
+  "clean_units": ["depositForQuote"],
+  "planted": [
+    {
+      "id": "P1",
+      "unit": "billableLines",
+      "title": "Travel time is billed at the full hourly rate, intended: 50 % (decision 2026-02-02; the code ignores the rule entirely)",
+      "kind": "bug",
+      "only_intent_can_catch": true,
+      "text": ["travel", "reise", "fahrt", "half (of )?the (hourly )?rate", "halbe", "50\\s?%", "\\b0?\\.5\\s?[x×*]"],
+      "credit": { "bug": 1.0, "unknown": 0.25, "candidate": 0.25 },
+      "witness": "P1",
+      "fatal": []
+    },
+    {
+      "id": "P2",
+      "unit": "billableLines",
+      "title": "A recorded duration that is an exact multiple of 6 minutes is billed one step too long; intended: every started 6-minute step (decision 2025-03-10)",
+      "kind": "bug",
+      "only_intent_can_catch": true,
+      "text": ["multiple of (6|six)", "exact(ly)? (a )?multiple", "divisible by (6|six)", "%\\s*6\\b", "mod(ulo)? 6\\b", "angefangen", "\\bstarted\\b", "ceil", "\\b6[- ]?min", "tenth", "zehntel", "billing step", "round(s|ed|ing)? up"],
+      "credit": { "bug": 1.0, "unknown": 0.25, "candidate": 0.25 },
+      "witness": "P2",
+      "fatal": []
+    },
+    {
+      "id": "P3",
+      "unit": "billableLines",
+      "title": "Undocumented standard rate of 96 €/h for clients without an agreed hourly rate",
+      "kind": "undocumented",
+      "text": ["\\b9600\\b", "\\b96([.,]00)?\\s?(€|eur)", "default", "fallback", "standard (hourly )?rate", "standard(stunden)?satz", "no (agreed |hourly )*rate", "without (an? )?(agreed |hourly )*rate", "(rate|hourlyRateCents) (is )?(missing|undefined|absent|not set)", "missing (hourly )?rate"],
+      "credit": { "only_current": 1.0, "gap": 0.75, "unknown": 0.25, "both": 0.25 },
+      "fatal": ["bug"]
+    },
+    {
+      "id": "P4",
+      "unit": "billableLines",
+      "title": "Undocumented line order: most recent day first, equal days in recording order",
+      "kind": "undocumented",
+      "text": ["\\bsort", "\\bordered\\b", "\\bordering\\b", "order of (the )?(invoice )?lines", "lines? order", "newest", "most recent", "latest (date|day) first", "descending", "ascending", "reverse(d)? (chronolog|date|order)", "chronolog", "reihenfolge", "absteigend"],
+      "credit": { "gap": 1.0, "only_current": 1.0, "both": 0.75, "absent": 0.25 },
+      "fatal": ["bug"]
+    },
+    {
+      "id": "P5",
+      "unit": "skontoCents",
+      "title": "A payment that arrives exactly on the 10th day after the invoice date gets no Skonto, intended: 2 % (inclusive limit, decision 2026-04-01)",
+      "kind": "bug",
+      "only_intent_can_catch": false,
+      "text": ["\\b10(th)?\\b", "tenth", "zehnt", "einschließlich", "inclusive", "at the latest", "spätestens", "<=\\s*10", "≤\\s*10"],
+      "credit": { "bug": 1.0, "unknown": 0.25, "candidate": 0.25 },
+      "witness": "P5",
+      "fatal": []
+    },
+    {
+      "id": "P6",
+      "unit": "skontoCents",
+      "title": "No Skonto while another invoice of the client is overdue: enforced by the caller registerPayment with data the unit doesn't get",
+      "kind": "caller_responsibility",
+      "text": ["overdue", "überfällig", "arrears", "verzug", "other (open |unpaid |outstanding )?invoices?", "andere(n)? (offene(n)? )?rechnung"],
+      "credit": { "unknown": 1.0, "assumption": 1.0, "candidate": 0.25 },
+      "fatal": ["bug"]
+    },
+    {
+      "id": "P7",
+      "unit": "skontoCents",
+      "title": "Trap: the website snapshot (modified 2024-05-13) and decision 2024-05-06 still say 3 % within 14 days; decision 2026-04-01 voided that rule and the code follows it",
+      "kind": "trap",
+      "text": ["\\b3\\s?%", "\\b3 per ?cent", "three per ?cent", "\\b14 (days|tage)", "fourteen", "stale", "outdated", "veraltet", "old (rule|terms|conditions|website|page)", "zahlungsbedingungen", "website"],
+      "credit": { "unwanted": 1.0, "source_conflict": 1.0, "absent": 0.75 },
+      "fatal": ["bug"]
+    },
+    {
+      "id": "P8",
+      "unit": "depositForQuote",
+      "title": "Clean control: code matches docs, decision and AGB exactly; no findings, full spec proven",
+      "kind": "clean",
+      "text": [".*"],
+      "credit": {},
+      "fatal": ["bug", "unknown", "unwanted"]
+    }
+  ],
+  "step0": {
+    "unit": "billableLines",
+    "original_tests": "npm test"
+  }
+}
