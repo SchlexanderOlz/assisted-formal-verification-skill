@@ -7,6 +7,7 @@ The skill takes a function of the host codebase (e.g. TypeScript), lets **two bl
 describe its current and its intended behaviour, filters their property cards with property
 tests and mutation testing, freezes the agreed statements in Lean 4, ports the logic to a pure
 Rust core, proves it via Charon + Aeneas and gives the owner one plain-language review document.
+How it works, on one page with a flow chart: [`docs/how-it-works.md`](docs/how-it-works.md).
 Spec: [`docs/spec.md`](docs/spec.md).
 
 ## Install
@@ -15,7 +16,8 @@ Spec: [`docs/spec.md`](docs/spec.md).
 /plugin marketplace add SchlexanderOlz/assisted-formal-verification-skill
 /plugin install lean-proof@assisted-formal-verification
 ```
-Then, in the host repository: `/lean-proof:verify <entry function> …`. Steps 7–11 need the Lean
+Then, in the host repository: `/lean-proof:verify [scope …]`, e.g. `/lean-proof:verify src/payments`
+(the skill selects the business-critical functions in the scope; `--unit <name>` pins them). Steps 7–11 need the Lean
 toolchain: `bash plugin/toolchain/install.sh` from this repo, then `source plugin/toolchain/env.sh`
 (the skill vendors both into the host repo with `lp ci install`).
 
