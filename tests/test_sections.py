@@ -228,3 +228,20 @@ def test_claims_are_closed_propositions_and_predicates_are_not():
     assert not d("def P (f : Nat → Prop) : Prop := ∀ n, f n").is_claim and d("def P (f : Nat → Prop) : Prop := True").is_prop
     assert not d("def P {α : Type} : Prop := True").is_claim
     assert not d("def n : Nat := 3").is_claim
+
+
+def test_unit_set_section_records_it_in_the_unit_and_the_config(old_repo):
+    from lpkit import runs
+    root, cfg = old_repo
+    run = runs.init(root, cfg, ["slots", "fees"], 14)
+    rdir2 = rdir = root / ".lean-proof" / "runs" / run
+    info = json.loads((rdir / "units" / "slots" / "unit.json").read_text())
+    assert info["section"] == "Booking" and info["lean"]["namespace"] == "Spec.Booking.Slots"  # from lean-proof.toml
+    assert json.loads((rdir2 / "units" / "fees" / "unit.json").read_text())["section"] is None
+    info = runs.unit_set(rdir2, "fees", kind=None, pure_core=None, lines=None, step0=None, step=[], assumption=[],
+                         switch_over=None, port=None, section="Billing", root=root)
+    assert info["lean"] == layout.unit_paths("Billing", "fees")
+    assert {u["name"]: u.get("section") for u in load_config(root)["units"]} == {"fees": "Billing", "slots": "Booking"}
+    with pytest.raises(LpError, match="PascalCase"):
+        runs.unit_set(rdir2, "fees", kind=None, pure_core=None, lines=None, step0=None, step=[], assumption=[],
+                      switch_over=None, port=None, section="billing", root=root)
