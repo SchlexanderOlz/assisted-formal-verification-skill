@@ -166,8 +166,20 @@ def main(argv: list[str] | None = None) -> int:
         problems = []
         for role in ("current", "intended"):
             doc = load_json(udir / f"cards.{role}.json")
+            prefix = "C" if role == "current" else "I"
+            cards = doc.get("cards") if isinstance(doc, dict) else None
+            if isinstance(cards, list) and any(isinstance(c, dict) and not c.get("id") for c in cards):
+                used = {c.get("id") for c in cards if isinstance(c, dict)}
+                n = 1
+                for c in cards:
+                    if isinstance(c, dict) and not c.get("id"):
+                        while f"{prefix}{n}" in used:
+                            n += 1
+                        c["id"] = f"{prefix}{n}"
+                        used.add(c["id"])
+                print(f"note: cards.{role}.json had cards without ids; numbered them in card order", file=sys.stderr)
             problems += [f"cards.{role}.json: {x}" for x in validate_cards(doc, role)]
-            dump_json(udir / f"cards.{role}.json", doc)  # normalises recovered JSON
+            dump_json(udir / f"cards.{role}.json", doc)  # normalises recovered JSON and assigned ids
         if problems:
             out("\n".join(problems))
             return 1

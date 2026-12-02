@@ -23,6 +23,8 @@ DECL_RE = re.compile(
     r"(def|theorem|lemma|abbrev|structure|inductive|instance|class|opaque|axiom)\b\s*([^\s:(\[{]*)"
 )
 NS_RE = re.compile(r"^(namespace|section|end)\b\s*([^\s]*)")
+# top-level commands that end the preceding declaration and belong to none
+COMMAND_RE = re.compile(r"^(#[a-z_]+\b|open\b|set_option\b|attribute\b|import\b|universe\b|variable\b|export\b|module\b|public import\b|@\[expose\])")
 IDENT_RE = re.compile(r"[A-Za-z_À-ɏͰ-Ͽ][A-Za-z0-9_'!?.À-ɏͰ-Ͽ₀-₉]*")
 HASH_TAG_RE = re.compile(r"spec-hash:\s*([0-9a-f]{12})")
 
@@ -39,6 +41,8 @@ class Decl:
     doc_start: int | None = None  # line index where the doc comment starts
     doc: str = ""
     refs: set[str] = field(default_factory=set)
+    text_start: int | None = None  # an `open … in` line right above belongs to the declaration
+    context: str = ""  # the file's top-level import/open lines: they change name resolution
 
     @property
     def is_prop(self) -> bool:
@@ -81,6 +85,8 @@ def parse_file(path: Path, root: Path) -> list[Decl]:
     starts: list[tuple[int, str, str, str]] = []  # (line, kind, qualified, short)
     boundaries: set[int] = set()
     doc_open: int | None = None
+    open_in: int | None = None
+    context: list[str] = []
     in_block = 0
     for idx, line in enumerate(lines):
         stripped = line.strip()
@@ -103,6 +109,17 @@ def parse_file(path: Path, root: Path) -> list[Decl]:
             elif ns:
                 ns.pop()
             doc_open = None
+            open_in = None
+            continue
+        if COMMAND_RE.match(stripped) and not line.startswith((" ", "\t")):
+            if re.match(r"^open\b.*\bin$", stripped):
+                open_in = idx  # scoped to the next declaration: part of its text
+                continue
+            boundaries.add(idx)
+            if re.match(r"^(public import|import|open|export)\b", stripped):
+                context.append(" ".join(stripped.split()))
+            doc_open = None
+            open_in = None  # an `open … in` is consumed by the command right after it
             continue
         m = DECL_RE.match(stripped)
         if m and not line.startswith((" ", "\t")):
@@ -110,8 +127,9 @@ def parse_file(path: Path, root: Path) -> list[Decl]:
             prefix = ".".join(n for k, n in ns if k == "namespace" and n)
             qualified = f"{prefix}.{short}" if prefix and not short.startswith("_root_.") else short.removeprefix("_root_.")
             starts.append((idx, kind, qualified, short.split(".")[-1]))
-            decls.append(Decl(kind, qualified, short.split(".")[-1], rel(root, path), idx, idx, "", doc_open))
+            decls.append(Decl(kind, qualified, short.split(".")[-1], rel(root, path), idx, idx, "", doc_open, text_start=open_in))
             doc_open = None
+            open_in = None
     # declaration ends: next declaration start, namespace/section/end line, or the next doc comment
     marks = sorted({s[0] for s in starts} | boundaries | {len(lines)})
     for d in decls:
@@ -121,7 +139,8 @@ def parse_file(path: Path, root: Path) -> list[Decl]:
         if nxt_doc and nxt_doc[0] < end:
             end = nxt_doc[0]
         d.end = end
-        d.text = "\n".join(lines[d.start : end]).rstrip()
+        d.text = "\n".join(lines[d.text_start if d.text_start is not None else d.start : end]).rstrip()
+        d.context = "\n".join(context)
         if d.doc_start is not None:
             d.doc = "\n".join(lines[d.doc_start : d.start])
     return decls
@@ -176,9 +195,9 @@ def closure(decl: Decl, by_name: dict[str, Decl]) -> list[Decl]:
 def statement_hash(decl: Decl, by_name: dict[str, Decl]) -> tuple[str, list[str]]:
     deps = closure(decl, by_name)
     h = hashlib.sha256()
-    h.update(normalize(decl.text).encode())
+    h.update(decl.context.encode() + b"\x00" + normalize(decl.text).encode())
     for d in deps:
-        h.update(b"\x00" + d.name.encode() + b"\x00" + normalize(d.text).encode())
+        h.update(b"\x00" + d.name.encode() + b"\x00" + d.context.encode() + b"\x00" + normalize(d.text).encode())
     return h.hexdigest(), [d.name for d in deps]
 
 

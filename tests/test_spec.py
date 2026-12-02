@@ -79,6 +79,27 @@ def test_freeze_needs_unlock_and_check_detects_drift_and_stamps(project):
     assert any("stale" in p for p in problems)
 
 
+def test_eval_and_open_lines_are_not_part_of_a_definition(project):
+    root, cfg = project
+    before = spec.compute(root, cfg)
+    d = root / "verification/lean/Spec/Fees/Defs.lean"
+    d.write_text(DEFS.replace("def unrelated : Nat := 3", "#eval fee 100 1440  -- 0\nopen Nat in\n#check fee\n\ndef unrelated : Nat := 3"))
+    assert spec.compute(root, cfg) == before
+
+
+def test_imports_opens_and_open_in_change_the_hash(project):
+    root, cfg = project
+    before = spec.compute(root, cfg)["Spec.Fees.fee_full_spec"]["hash"]
+    st = root / "verification/lean/Spec/Fees/Statements.lean"
+    st.write_text(STMTS.replace("import Spec.Fees.Defs", "import Spec.Fees.Defs\nopen Nat"))
+    with_open = spec.compute(root, cfg)["Spec.Fees.fee_full_spec"]["hash"]
+    assert with_open != before
+    st.write_text(STMTS.replace("def fee_full_spec", "open Int in\ndef fee_full_spec"))
+    got = spec.compute(root, cfg)
+    assert got["Spec.Fees.fee_full_spec"]["hash"] not in (before, with_open)
+    assert "Spec.Fees.fee_full_spec" in got  # the `open … in` line did not hide the declaration
+
+
 def test_sorry_and_variable_are_rejected(project):
     root, cfg = project
     d = root / "verification/lean/Spec/Fees/Defs.lean"
