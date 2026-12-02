@@ -85,8 +85,9 @@ def prepare(fixture: Path, ws: Path, env: dict[str, str]) -> None:
     subprocess.run(["git", "add", "-A"], cwd=ws, check=True)
     subprocess.run([*git, "commit", "-q", "-m", "fixture"], cwd=ws, check=True)
     meta = json.loads((fixture / "fixture.json").read_text())
-    for cmd in meta.get("setup", []):
-        subprocess.run(["bash", "-lc", cmd], cwd=ws, check=True, env=env)
+    with (ws.parent / "setup.log").open("w") as log:
+        for cmd in meta.get("setup", []):
+            subprocess.run(["bash", "-lc", cmd], cwd=ws, check=True, env=env, stdout=log, stderr=subprocess.STDOUT)
 
 
 def main() -> int:
