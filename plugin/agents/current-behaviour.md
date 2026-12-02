@@ -73,5 +73,5 @@ Answer with **one JSON object and nothing else** (no prose before or after, no c
   "assumptions": ["what the core relies on from the code around it, with file:lines"]
 }
 ```
-Ids are `C1`, `C2`, … in order. `full_spec` is `true` on exactly one card for an entry
+Every card carries its `id`: `C1`, `C2`, … in order. `full_spec` is `true` on exactly one card for an entry
 function and `false` everywhere else.

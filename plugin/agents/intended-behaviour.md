@@ -79,5 +79,5 @@ Answer with **one JSON object and nothing else** (no prose before or after, no c
   "open_questions": ["what the sources leave open and the owner should decide"]
 }
 ```
-Ids are `I1`, `I2`, … in order. `full_spec` is `true` on exactly one card for an entry
+Every card carries its `id`: `I1`, `I2`, … in order. `full_spec` is `true` on exactly one card for an entry
 function and `false` everywhere else.
