@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import datetime as _dt
+import html
 import json
+import re
 import os
 import sys
 from pathlib import Path
@@ -159,3 +161,34 @@ def rel(root: Path, p: Path) -> str:
         return str(p.resolve().relative_to(root.resolve()))
     except ValueError:
         return str(p)
+
+
+_ENTITY = re.compile(r"&(?:gt|lt|amp|quot|apos|#\d+|#x[0-9a-fA-F]+);")
+
+
+def unescape_html(obj: Any) -> tuple[Any, int]:
+    """Undo HTML escaping (&gt; &lt; &amp; …) that sometimes slips into agent answers.
+
+    Cards are maths and plain text, never HTML, so every entity is an artefact. Returns the
+    cleaned object and the number of strings changed.
+    """
+    changed = 0
+
+    def walk(x: Any) -> Any:
+        nonlocal changed
+        if isinstance(x, str):
+            y = x
+            for _ in range(3):  # double escapes (&amp;gt;) need two passes
+                if not _ENTITY.search(y):
+                    break
+                y = html.unescape(y)
+            if y != x:
+                changed += 1
+            return y
+        if isinstance(x, list):
+            return [walk(v) for v in x]
+        if isinstance(x, dict):
+            return {k: walk(v) for k, v in x.items()}
+        return x
+
+    return walk(obj), changed

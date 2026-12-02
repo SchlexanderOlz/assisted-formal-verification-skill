@@ -15,9 +15,10 @@ Project setup, imports and naming of generated functions: `references/toolchain.
 - Lean-native types only: `Nat`, `Int`, `Bool`, `List`, `Option`, small `structure`s with
   `deriving Repr, BEq, DecidableEq`. No `Float`. No `partial def` (proofs need it total);
   recursion on lists or `Nat` fuel with an explicit bound.
-- One **reference function** per entry function that computes the full intended output
-  (bug! fixed, everything else as agreed), written from the cards, plus small predicates for
-  the single properties. Keep it close to how a person would state the rule, not to how the
+- One **reference function** per entry function that computes the frozen full spec: the
+  current behaviour with the bug! fixes applied and nothing else (aspects no source states stay
+  as the host does them, see `full_spec_diffs`), written from the cards, plus small predicates
+  for the single properties. Keep it close to how a person would state the rule, not to how the
   host code is structured.
 - Everything must be computable with `#eval`.
 

@@ -1,7 +1,32 @@
 """Run metrics (spec §11). Cost is filled in by whoever can measure it (e.g. the eval harness)."""
 from __future__ import annotations
 
+import json
 from collections import Counter
+
+
+def review_groups(outcomes: list[dict]) -> list[list[dict]]:
+    """Owner-review outcomes grouped into the items the owner actually reads.
+
+    bug! outcomes with the same counterexample are one item (one cause, several statements);
+    every other outcome is an item of its own. Order follows the outcomes.
+    """
+    groups: list[list[dict]] = []
+    by_cex: dict[str, list[dict]] = {}
+    for o in outcomes:
+        if not o.get("owner_review"):
+            continue
+        cex = o.get("counterexample")
+        if o.get("outcome") == "bug" and cex is not None:
+            key = json.dumps(cex, sort_keys=True, ensure_ascii=False)
+            if key in by_cex:
+                by_cex[key].append(o)
+                continue
+            by_cex[key] = [o]
+            groups.append(by_cex[key])
+        else:
+            groups.append([o])
+    return groups
 
 
 def compute(units: list[dict], sorry_hits: list[str], open_items: list[dict]) -> dict:
@@ -30,7 +55,7 @@ def compute(units: list[dict], sorry_hits: list[str], open_items: list[dict]) ->
             full_proven += 1
         if u.get("mutation"):
             mutation[u["name"]] = u["mutation"].get("score")
-        owner = sum(1 for o in u.get("outcomes", []) if o.get("owner_review"))
+        owner = len(review_groups(u.get("outcomes", [])))
         owner += len(u.get("source_conflicts", []))
         owner += sum(1 for i in open_items if i.get("unit") == u["name"])
         owner += len((u.get("port") or {}).get("unexplained_differences", []))

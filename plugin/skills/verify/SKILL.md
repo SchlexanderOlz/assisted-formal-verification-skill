@@ -110,15 +110,29 @@ package path. Save their JSON answers verbatim to `units/<unit>/cards.current.js
 and guarantee. Write `units/<unit>/matching.json` (format in `run-layout.md`):
 - `match` = same precondition and same guarantee; `current_stronger` / `intended_stronger` =
   one implies the other. A conflict (they disagree on some input) is **no** relation.
+- Compare against everything the other side says, not one card at a time: when the extra part
+  of a stronger card is stated by another card of the other side (or follows from its full
+  spec), it is a `match`; name the covering cards in the note. A gap is only what one side says
+  and the other side says nowhere.
+- **Full specs, aspect by aspect.** When the two full specs differ, list every aspect where
+  they differ in `full_spec_diffs` (`aspect`, `current`, `intended`, `source`). An aspect counts
+  as intended only if a cited source states it (`source` = path, date, quote). Aspects Agent 2
+  listed under `assumed`, or that rest only on a low-confidence card, have `source: null`:
+  there the **current behaviour stays** (it is the owner's call, via the only-Agent-1 card for
+  that rule; Agent 1 gives each rule its own card). Never supersede a current card for an
+  aspect without a source.
 - For each intended card without a relation: check (a) does it contradict a recorded decision
   or rule? Compare dates: a newer decision overrides an older doc, docstring, FAQ or site
   text. If it contradicts, cite the decision with its date (`contradicts`). Also decide
   `testable`: can the guarantee be stated over the shared signature at all? (A guarantee that
   needs data the pure core doesn't get — e.g. something the caller checks — is not testable;
   record the caller responsibility in the unit's `assumptions`.)
-- `superseded`: a current card that encodes behaviour an intended card flags as wrong.
-- `source_conflicts`: every disagreement between sources you or Agent 2 noticed (e.g. a stale
-  docstring vs a newer decision), with the newer source named.
+- `superseded`: a current card that encodes behaviour an intended card with a source flags as
+  wrong. An Agent 1 card about code outside the pure core (lookups, pre-filtering, formatting)
+  is not proven: record its fact with `lp unit set <unit> --assumption '…'` and list the card
+  here with `"by": "assumptions"`.
+- `source_conflicts`: disagreements between sources that Agent 2 did **not** already report
+  (Agent 2's own list is merged automatically), with the newer source named.
 
 **5. Property tests** (`references/property-tests.md`). One property per surviving card
 (matched pairs, gaps, current-only, intended-only that are testable and not unwanted), as
@@ -126,7 +140,9 @@ fast-check tests against the **pure host core**, with seeded generators that put
 values first (thresholds ± 1, exact interval edges, day edges, empty inputs, max sizes, DST
 days if times are involved). Run them. Write `units/<unit>/props.json`. Every failing
 intended-only card needs a shrunk counterexample **and** a `host_replay` that reproduces it
-through the original host entry function. Then `lp classify --run <run> --unit <unit>`.
+through the original host entry function. The intended full spec is tested as the **frozen
+full spec**: the current behaviour with only the sourced `full_spec_diffs` applied (aspects
+without a source stay as the host does them). Then `lp classify --run <run> --unit <unit>`.
 
 **6. Mutation filter** (`references/mutation.md`). Entry functions only: mutate the pure core's
 line range, run the unit's property tests against every mutant, score per function
@@ -138,7 +154,8 @@ again (counts as a loop round). Narrow properties are exempt.
 (`Spec/<Unit>/Defs.lean`, Lean-native types, `#eval`-able, no import of generated code) and
 statements (`Spec/<Unit>/Statements.lean`, each a `def … : Prop` about the generated function
 named after the Rust signature of step 1). One statement per frozen card; the entry function
-gets one full functional statement. Then `lp spec freeze --run <run>`.
+gets one full functional statement: the frozen full spec of step 5 (current behaviour plus the
+bug! fixes, nothing else). Then `lp spec freeze --run <run>`.
 
 **8. Consistency check across languages.** Dump the step-5 inputs with host outputs to JSON,
 evaluate the executable definitions on the same inputs (`lp evalcheck`, see `lean-spec.md`)
@@ -185,7 +202,8 @@ If the port exists, `lp ci install --crate <crate>` adds the proof workflow to t
 | only Agent 1 | `only_current` | prove; owner review "current behaviour, not confirmed as intended" |
 | stronger/weaker | `gap` | prove the weaker; owner reviews the gap |
 | only Agent 2, contradicts a decision | `unwanted` | drop; list with the source date |
-| only Agent 2, counterexample | `bug` | ticket + frozen statement, proven after the fix |
+| only Agent 2 with a source, counterexample | `bug` | ticket + frozen statement, proven after the fix |
+| only Agent 2 without a source (confidence low), counterexample | `unknown` | no proof; owner decides (the counterexample shows the difference) |
 | only Agent 2, no counterexample | `candidate` | continue → freeze → prove |
 | only Agent 2, not testable/decidable | `unknown` | no proof; owner review |
 

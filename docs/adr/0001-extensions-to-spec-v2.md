@@ -47,6 +47,24 @@ choices the plugin makes; each is general (not tied to a fixture) and can be rev
     the proof workflow (regenerate `Generated/`, `git diff --exit-code`, `lake build`,
     `lp spec check`, `lp spec sorry`).
 
+## Matching (added after eval baseline 1, 2026-12-02)
+14. **bug! needs a source.** A failing intended card is a bug! only when a cited source states
+    its guarantee (confidence high or medium). A card Agent 2 inferred from names, types or the
+    function's purpose (confidence low) that the host doesn't satisfy becomes `unknown` (or a
+    `gap` that proves the weaker current card), with the counterexample attached for the
+    owner. Why: baseline 1 reported an undocumented result limit as a bug! because Agent 2
+    assumed completeness; the port would have silently dropped a deliberate product rule.
+15. **Full specs are compared aspect by aspect** (`full_spec_diffs` in `matching.json`). The
+    frozen full spec is the current behaviour with the bug! fixes applied and nothing else:
+    aspects no source states (completeness, order, limits, rounding, tie-breaking) stay as the
+    host does them, and the owner sees them as only-Agent-1 cards. Agent 2 lists the parts of
+    its full spec it had to fill in under `assumed`.
+16. **One rule per card on both sides**, and cards cover only the pure core: Agent 1 lists what
+    the core relies on from surrounding code under `assumptions`. A card is matched against
+    everything the other side says, so an extra detail stated by another card is no gap.
+17. **One review item per cause:** bug! outcomes with the same counterexample are one item, and
+    source conflicts naming the same sources are merged; the owner review load counts items.
+
 ## Open
 - Token caps per unit (spec §11) can't be measured from inside a session; the eval harness
   measures cost per run and per unit. Inside the skill the caps are proof attempts and loop rounds.

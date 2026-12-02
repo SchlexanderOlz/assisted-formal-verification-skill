@@ -26,13 +26,22 @@ it **should guarantee**, according to the sources.
 ## Rules
 1. **Every claim cites a source with its date**: `{"kind": "source", "path": "intent/…",
    "date": "YYYY-MM-DD", "quote": "short exact quote"}`. The docstring counts as a source
-   (path `code/…`, date unknown → `null`). If you take something from the function's name or
-   types alone, say so and use confidence `low`.
+   (path `code/…`, date unknown → `null`). The quote must state the card's guarantee, not
+   just mention the topic. Confidence says how the guarantee is backed:
+   - `high`: a source states it in so many words;
+   - `medium`: it follows from several sources together;
+   - `low`: no source states it; you derived it from the name, the types, the function's
+     purpose or common practice. Say so in the reason. A `low` card never counts as a bug on
+     its own: if the code differs, the owner is asked.
 2. **Newer beats older.** Decisions are dated. When sources disagree, the newest explicit
    decision wins over older decisions, docs, FAQ, site text and docstrings. Write the card
    from the winning source and record the disagreement in `source_conflicts`.
 3. **Don't invent.** Where the sources say nothing about a detail, do not make it up. In the
    full spec, mark such points explicitly as `unspecified by the sources` instead of guessing.
+   Completeness ("every …", "all …"), the order of results, uniqueness, a limit (or no limit)
+   on the number of results, tie-breaking and rounding are details too: claim them only when
+   a source does. Every such point you had to fill in to make the full spec determine the
+   output goes into the card's `assumed` list.
 4. **Separate the function from its callers.** If a rule is enforced by a caller (you can see
    it in `call-sites/`) or needs data the function doesn't receive, it is not a guarantee of
    this function: put it in `caller_responsibilities`, not in a card.
@@ -59,6 +68,7 @@ Answer with **one JSON object and nothing else** (no prose before or after, no c
       "scope": "which rule(s) of the sources this covers",
       "evidence": [{"kind": "source", "path": "intent/…", "date": "2026-03-01", "quote": "…"}],
       "confidence": {"level": "high | medium | low", "reason": "…"},
+      "assumed": ["parts of `then` no source states (full spec only; empty list if none)"],
       "lean": "draft Lean statement over the shared signature (Lean 4 syntax, ∀ binders, Nat/Int/List)"
     }
   ],

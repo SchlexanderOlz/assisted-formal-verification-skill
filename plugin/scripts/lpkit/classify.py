@@ -1,4 +1,7 @@
-"""Outcome classification: the fixed decision table of spec §6.
+"""Outcome classification: the fixed decision table of spec §6 (+ ADR-0001 extensions).
+
+A failing intended card counts as bug! only when a source states it: cards Agent 2 marked
+low confidence (inferred from names, types or purpose) go to the owner instead (rule 14).
 
 Inputs (per unit): cards.current.json, cards.intended.json, matching.json, props.json (optional).
 Output: outcomes.json, a list of outcome records. Without props.json, intended-only cards that
@@ -16,6 +19,14 @@ from .schema import validate_cards, validate_matching, validate_props
 FROZEN = {"both", "gap", "only_current", "bug", "candidate"}
 # outcomes the owner has to look at
 OWNER = {"only_current", "gap", "bug", "unknown", "unwanted"}
+
+INFERRED = ("Agent 2 inferred this without a source (confidence low) and the host behaves differently: "
+            "no bug! without a source; the owner decides whether it should hold")
+
+
+def _inferred(card: dict) -> bool:
+    """A card Agent 2 marked low confidence: no source states it (ADR-0001 rule 14)."""
+    return (card.get("confidence") or {}).get("level") == "low"
 
 
 def _text(card: dict) -> str:
@@ -83,7 +94,10 @@ def classify(unit: str, current: list[dict], intended: list[dict], matching: dic
         related_int.add(i)
         fail = failed(i)
         if rel == "match":
-            if fail:
+            if fail and _inferred(inten[i]):
+                add("unknown", [i, c], inten[i], counterexample=fail.get("counterexample"), host_replay=fail.get("host_replay"),
+                    note=f"{INFERRED} (Agent 1 card {c} claimed it too and was wrong)")
+            elif fail:
                 add("bug", [i, c], inten[i], counterexample=fail.get("counterexample"), host_replay=fail.get("host_replay"),
                     note=f"agreed card violated by the host: Agent 1 card {c} was wrong")
             else:
@@ -91,7 +105,10 @@ def classify(unit: str, current: list[dict], intended: list[dict], matching: dic
         elif rel == "current_stronger":
             add("gap", [c, i], inten[i], prove=i, note=r.get("note") or f"{c} (current) is stronger than {i} (intended); the weaker one is proven")
         elif rel == "intended_stronger":
-            if fail:
+            if fail and _inferred(inten[i]):
+                add("gap", [c, i], cur[c], prove=c, counterexample=fail.get("counterexample"), host_replay=fail.get("host_replay"),
+                    note=f"{i} (intended) is stronger than {c} (current); {INFERRED}. The weaker current card is proven")
+            elif fail:
                 add("bug", [i, c], inten[i], counterexample=fail.get("counterexample"), host_replay=fail.get("host_replay"),
                     note=f"intended card {i} is stronger than {c} and the host violates it")
             else:
@@ -112,6 +129,8 @@ def classify(unit: str, current: list[dict], intended: list[dict], matching: dic
         res = results.get(iid)
         if chk.get("contradicts"):
             add("unwanted", [iid], card, source=chk["contradicts"], note=chk.get("reason"))
+        elif res and res.get("status") == "fail" and _inferred(card):
+            add("unknown", [iid], card, counterexample=res.get("counterexample"), host_replay=res.get("host_replay"), note=INFERRED)
         elif res and res.get("status") == "fail":
             add("bug", [iid], card, counterexample=res.get("counterexample"), host_replay=res.get("host_replay"))
         elif chk.get("testable") is False or (res and res.get("status") == "untestable"):

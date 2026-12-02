@@ -36,6 +36,15 @@ Write property cards that together pin the behaviour down:
   negative, empty inputs and the edges of the valid range.
 - Panic-freedom: list inputs within the valid range that would throw, index out of bounds,
   divide by zero or overflow (or state that none do, with the reason).
+- **One rule per single card.** A limit on the number of results, an ordering, a rounding
+  step, a grid or step size, a range bound and an error case each get their own card, even
+  though the full spec contains them all. Never bundle several of them into one card: the
+  owner confirms or rejects each rule on its own, and a rule hidden inside a bigger card gets
+  overlooked.
+- Cards describe the **pure core** named in `signature.md`, nothing around it. What the code
+  around the core does (looking up rows, filtering them before the core is called, formatting
+  the result, errors for unknown ids) is not a card: list it under `assumptions` as what the
+  core relies on, with its evidence lines.
 
 Each card needs evidence: `{"kind": "line", "file": "<path inside code/>", "lines": "40-52"}` or
 `{"kind": "test", "file": "...", "name": "<test name>"}`. A claim without evidence is not
@@ -60,7 +69,8 @@ Answer with **one JSON object and nothing else** (no prose before or after, no c
       "confidence": {"level": "high", "reason": "…"},
       "lean": "draft Lean statement over the shared signature (Lean 4 syntax, ∀ binders, Nat/Int/List)"
     }
-  ]
+  ],
+  "assumptions": ["what the core relies on from the code around it, with file:lines"]
 }
 ```
 Ids are `C1`, `C2`, … in order. `full_spec` is `true` on exactly one card for an entry

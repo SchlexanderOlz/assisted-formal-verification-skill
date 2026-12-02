@@ -5,10 +5,11 @@ import json
 from pathlib import Path
 
 from .common import load_json
+from .metrics import review_groups
 
 SECTIONS = [
     ("bug", "bug! — the code contradicts the intended behaviour", "Each has a concrete counterexample. The frozen statement describes the intended behaviour and is proven after the fix (the Rust port implements it)."),
-    ("unknown", "Unknown — can't be tested or decided", "Agent 2 found a rule in the sources that can't be checked against this function. Decide whether it holds elsewhere or should be added."),
+    ("unknown", "Unknown — can't be tested or decided", "Either a rule from the sources that can't be checked against this function (decide whether it holds elsewhere or should be added), or a rule Agent 2 inferred without a source that the code doesn't follow (the counterexample shows the difference; decide whether it should hold)."),
     ("only_current", "Current behaviour, not confirmed as intended", "The code does this, but no source says it should. It is proven as-is; confirm it or ask for a change."),
     ("gap", "Gaps — one side says more than the other", "The weaker statement is proven; decide whether the stronger one is what you want."),
     ("unwanted", "Dropped as unwanted", "Agent 2 inferred these, but they contradict a recorded decision or rule (source and date given). Nothing to do unless the decision changed."),
@@ -55,12 +56,15 @@ def render(rdir: Path) -> str:
         out += [summary.read_text(encoding="utf-8").strip(), ""]
     out += ["## Needs your decision", ""]
     for key, title, explain in SECTIONS:
-        rows = [(u, o) for u in units for o in u.get("outcomes", []) if o["outcome"] == key]
+        rows = [(u, g) for u in units for g in review_groups(u.get("outcomes", [])) if g[0]["outcome"] == key]
         out += [f"### {title} ({len(rows)})", "", explain, ""]
-        for u, o in rows:
+        for u, group in rows:
+            o = group[0]
             idx = _card_index(u)
-            cards = [idx[c] for c in o.get("cards", []) if c in idx]
+            cards = [idx[c] for x in group for c in x.get("cards", []) if c in idx]
             line = f"- **{u['name']}** — {o['summary']}"
+            for other in group[1:]:
+                line += f"  \n  Same counterexample, also breaks: {other['summary']}"
             src = _sources(cards)
             if src:
                 line += f"  \n  Sources: {src}"

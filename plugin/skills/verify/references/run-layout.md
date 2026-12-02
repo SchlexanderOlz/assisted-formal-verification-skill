@@ -56,14 +56,20 @@ one `full_spec: true` per side. Agent 2 additionally returns `source_conflicts`,
     {"card": "I5", "testable": true, "contradicts": {"path": "intent/vault/decisions/…md", "date": "2026-01-31", "quote": "…"}, "reason": "the card relies on an older doc that this decision replaced"},
     {"card": "I6", "testable": false, "contradicts": null, "reason": "needs data the pure core does not receive; enforced by caller X"}
   ],
-  "superseded": [{"card": "C4", "by": "I2", "reason": "C4 encodes the behaviour I2's counterexample shows to be wrong"}],
+  "full_spec_diffs": [
+    {"aspect": "upper bound of the range", "current": "x < hi", "intended": "x <= hi", "source": {"path": "intent/vault/decisions/…md", "date": "2026-01-31", "quote": "…"}},
+    {"aspect": "number of results", "current": "first 10", "intended": "all (assumed by Agent 2)", "source": null}
+  ],
+  "superseded": [{"card": "C4", "by": "I2", "reason": "C4 encodes the behaviour I2's counterexample shows to be wrong"},
+                 {"card": "C7", "by": "assumptions", "reason": "describes the loader, not the pure core"}],
   "source_conflicts": [{"sources": ["code/… (docstring)", "intent/vault/decisions/…"], "note": "…", "winner": "decision 2026-01-31 (newer)"}]
 }
 ```
-Rules: `match` = same precondition and same guarantee; `current_stronger`/`intended_stronger`
-= that side implies the other. Cards that disagree on some input get **no** relation. Every
-intended card without a relation needs an `intended_checks` entry. A card may take part in
-several relations.
+Rules: `match` = same precondition and same guarantee, judged against everything the other
+side says; `current_stronger`/`intended_stronger` = that side implies the other. Cards that
+disagree on some input get **no** relation. Every intended card without a relation needs an
+`intended_checks` entry. A card may take part in several relations. `full_spec_diffs` with
+`source: null` keep the current behaviour in the frozen full spec.
 
 ## props.json (step 5)
 ```json

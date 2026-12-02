@@ -72,3 +72,60 @@ def test_superseded_current_card_is_not_frozen():
 def test_agreed_card_violated_is_bug():
     got, _ = outcomes({"relations": [{"current": "C1", "intended": "I1", "relation": "match"}]}, props(I1="fail"), cur=("C1",), inten=("I1",))
     assert got[("C1", "I1")] == "bug"
+
+
+def low(c):
+    c = dict(c)
+    c["confidence"] = {"level": "low", "reason": "derived from the function's purpose"}
+    return c
+
+
+def test_inferred_intent_never_makes_a_bug():
+    """ADR-0001 rule 14: without a source a failing intended card goes to the owner, not bug!."""
+    cur = [card("C1"), card("C2"), card("C3")]
+    inten = [low(card("I1")), low(card("I2")), low(card("I3")), card("I4")]
+    m = {"relations": [
+        {"current": "C1", "intended": "I1", "relation": "match"},
+        {"current": "C2", "intended": "I2", "relation": "intended_stronger"},
+    ], "intended_checks": [{"card": "I3", "testable": True}, {"card": "I4", "testable": True}]}
+    res = classify("u", cur, inten, m, props(I1="fail", I2="fail", I3="fail", I4="fail"))
+    got = {tuple(sorted(o["cards"])): o for o in res}
+    assert got[("C1", "I1")]["outcome"] == "unknown"
+    assert got[("C2", "I2")]["outcome"] == "gap" and got[("C2", "I2")]["prove"] == "C2"
+    assert got[("I3",)]["outcome"] == "unknown"
+    assert got[("I3",)]["counterexample"] == {"x": 1}  # the owner still sees the difference
+    assert got[("I4",)]["outcome"] == "bug"  # same failure with a source stays bug!
+    assert not got[("I3",)]["frozen"] and got[("I3",)]["owner_review"]
+
+
+def test_review_groups_merge_bugs_with_the_same_counterexample():
+    from lpkit.metrics import review_groups
+    os_ = [
+        {"id": "O1", "outcome": "bug", "owner_review": True, "counterexample": {"x": 1, "y": 2}},
+        {"id": "O2", "outcome": "bug", "owner_review": True, "counterexample": {"y": 2, "x": 1}},
+        {"id": "O3", "outcome": "bug", "owner_review": True, "counterexample": {"x": 3}},
+        {"id": "O4", "outcome": "unknown", "owner_review": True, "counterexample": {"x": 3}},
+        {"id": "O5", "outcome": "both", "owner_review": False},
+    ]
+    assert [[o["id"] for o in g] for g in review_groups(os_)] == [["O1", "O2"], ["O3"], ["O4"]]
+
+
+def test_source_conflicts_are_merged_per_set_of_sources():
+    from lpkit.runs import merge_conflicts
+    agent2 = [{"sources": ["code/src/fees.ts (docstring)", "intent/vault/decisions/2026-03-01-x.md"], "note": "a2"}]
+    mine = [
+        {"sources": ["src/fees.ts (docstring of f)", "vault/decisions/2026-03-01-x.md"], "note": "dup"},
+        {"sources": ["docs/faq.md (undated): 'quote'", "site/page.html", "vault/decisions/2026-01-20-y.md"], "note": "other"},
+        {"note": "no sources at all"},
+    ]
+    got = merge_conflicts(agent2, mine)
+    assert [c["note"] for c in got] == ["a2", "other", "no sources at all"]
+
+
+def test_html_escapes_in_agent_answers_are_undone():
+    from lpkit.common import unescape_html
+    doc = {"cards": [{"then": "x &gt;= 1 &amp;&amp; y &lt; 2", "lean": "a &amp;gt; b", "n": 3}]}
+    clean, n = unescape_html(doc)
+    assert clean["cards"][0]["then"] == "x >= 1 && y < 2"
+    assert clean["cards"][0]["lean"] == "a > b"
+    assert n == 2 and clean["cards"][0]["n"] == 3

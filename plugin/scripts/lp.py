@@ -19,7 +19,7 @@ from lpkit import package as packagelib  # noqa: E402
 from lpkit import review as reviewlib  # noqa: E402
 from lpkit import runs as runslib  # noqa: E402
 from lpkit import spec as speclib  # noqa: E402
-from lpkit.common import LpError, dump_json, find_root, load_config, load_json, rel, run_dir, unit_dir  # noqa: E402
+from lpkit.common import LpError, dump_json, find_root, load_config, load_json, rel, run_dir, unescape_html, unit_dir  # noqa: E402
 from lpkit.schema import validate_cards, validate_matching, validate_props, validate_run, validate_statements  # noqa: E402
 
 
@@ -168,7 +168,9 @@ def main(argv: list[str] | None = None) -> int:
         udir = unit_dir(rdir, a.unit)
         problems = []
         for role in ("current", "intended"):
-            doc = load_json(udir / f"cards.{role}.json")
+            doc, unescaped = unescape_html(load_json(udir / f"cards.{role}.json"))
+            if unescaped:
+                print(f"note: cards.{role}.json: undid HTML escaping (&gt; &lt; &amp;) in {unescaped} strings", file=sys.stderr)
             prefix = "C" if role == "current" else "I"
             cards = doc.get("cards") if isinstance(doc, dict) else None
             if isinstance(cards, list) and any(isinstance(c, dict) and not c.get("id") for c in cards):

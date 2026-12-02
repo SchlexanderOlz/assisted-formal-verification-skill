@@ -4,6 +4,7 @@ from __future__ import annotations
 import datetime as _dt
 import json
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -164,17 +165,42 @@ def ci_install(root: Path, crate: str) -> list[str]:
     return written
 
 
+def _pinned_versions() -> dict[str, str]:
+    """KEY=VALUE pairs of the plugin's toolchain/versions.env (empty if it is missing)."""
+    path = Path(__file__).resolve().parents[2] / "toolchain" / "versions.env"
+    out: dict[str, str] = {}
+    if path.is_file():
+        for line in path.read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if line and not line.startswith("#") and "=" in line:
+                k, v = line.split("=", 1)
+                out[k.strip()] = v.strip()
+    return out
+
+
 def doctor(root: Path, cfg: dict) -> dict:
     def ver(cmd: list[str]) -> str | None:
         exe = shutil.which(cmd[0])
         if not exe:
             return None
         try:
-            out = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
-            return (out.stdout or out.stderr).strip().splitlines()[0] if (out.stdout or out.stderr) else exe
+            out = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
         except Exception:
             return exe
+        text = (out.stdout or out.stderr).strip()
+        first = text.splitlines()[0] if text else exe
+        return first if out.returncode == 0 else f"error: {first}"
 
+    def ok(value: object) -> bool:
+        return bool(value) and not str(value).startswith("error")
+
+    pinned = _pinned_versions().get("LEAN_TOOLCHAIN")
+    installed = ""
+    if shutil.which("elan"):
+        try:
+            installed = subprocess.run(["elan", "toolchain", "list"], capture_output=True, text=True, timeout=60).stdout
+        except Exception:
+            pass
     nm = root / "node_modules"
     report = {
         "node": ver(["node", "--version"]),
@@ -184,8 +210,10 @@ def doctor(root: Path, cfg: dict) -> dict:
         "fast-check (host)": (nm / "fast-check").is_dir(),
         "stryker (host)": (nm / "@stryker-mutator" / "core").is_dir(),
         "elan": ver(["elan", "--version"]),
-        "lake": ver(["lake", "--version"]),
-        "lean": ver(["lean", "--version"]),
+        # Lake projects pin their Lean version in lean-toolchain; elan needs no default toolchain.
+        "lean toolchain (pinned)": (f"{pinned} installed" if installed and pinned in installed else f"{pinned} missing") if pinned else None,
+        "lake": ver(["lake", f"+{pinned}", "--version"] if pinned else ["lake", "--version"]),
+        "lean": ver(["lean", f"+{pinned}", "--version"] if pinned else ["lean", "--version"]),
         "charon": ver(["charon", "version"]) or ver(["charon", "--version"]),
         "aeneas": ver(["aeneas", "-version"]),
         "cargo": ver(["cargo", "--version"]),
@@ -197,14 +225,44 @@ def doctor(root: Path, cfg: dict) -> dict:
         hints.append("npm i -D fast-check   (step 5)")
     if not report["stryker (host)"]:
         hints.append("npm i -D @stryker-mutator/core @stryker-mutator/vitest-runner   (step 6; or the runner for your test framework)")
-    if not (report["lake"] and report["charon"] and report["aeneas"]):
+    if not (ok(report["lake"]) and ok(report["charon"]) and ok(report["aeneas"])):
         hints.append("Lean/Aeneas/Charon missing (steps 7-11): see references/toolchain.md (bash ${CLAUDE_PLUGIN_ROOT}/toolchain/install.sh, then source ${CLAUDE_PLUGIN_ROOT}/toolchain/env.sh)")
+    else:
+        hints.append("proof toolchain ready: elan selects the pinned Lean per project (lean-toolchain); a missing elan default toolchain is fine")
     report["hints"] = hints
     return report
 
 
 def _cards(udir: Path, role: str) -> dict:
     return load_json(udir / f"cards.{role}.json", {"cards": []})
+
+
+def _conflict_paths(conflict: dict) -> frozenset[str]:
+    """The source files a conflict names, without package prefixes and trailing remarks."""
+    paths = set()
+    for src in conflict.get("sources") or []:
+        t = str(src).strip().lower()
+        t = re.split(r"[\s(:'\"]", t, maxsplit=1)[0]
+        for pre in ("code/", "intent/"):
+            if t.startswith(pre):
+                t = t[len(pre):]
+        if t:
+            paths.add(t)
+    return frozenset(paths)
+
+
+def merge_conflicts(agent2: list[dict], mine: list[dict]) -> list[dict]:
+    """Agent 2's conflicts first, then the orchestrator's; one entry per set of sources."""
+    out: list[dict] = []
+    seen: list[frozenset[str]] = []
+    for c in list(agent2) + list(mine):
+        key = _conflict_paths(c)
+        if len(key) >= 2 and any(key <= k or k <= key for k in seen if len(k) >= 2):
+            continue
+        if key:
+            seen.append(key)
+        out.append(c)
+    return out
 
 
 def assemble(root: Path, cfg: dict, rdir: Path) -> dict:
@@ -230,7 +288,7 @@ def assemble(root: Path, cfg: dict, rdir: Path) -> dict:
             "cards": {"current": cur.get("cards", []), "intended": inten.get("cards", [])},
             "agent2": {k: inten.get(k, []) for k in ("source_conflicts", "caller_responsibilities", "open_questions")},
             "matching": matching,
-            "source_conflicts": matching.get("source_conflicts", []) + inten.get("source_conflicts", []),
+            "source_conflicts": merge_conflicts(inten.get("source_conflicts", []), matching.get("source_conflicts", [])),
             "props": props,
             "outcomes": load_json(udir / "outcomes.json", []),
             "mutation": load_json(udir / "mutation.json", None),
