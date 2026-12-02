@@ -1,7 +1,7 @@
 """Spec layer: parsing of Lean declarations, statement hashes, the lock file, doc-comment stamps.
 
 Conventions (references/lean-spec.md):
-- spec layer = <lean_dir>/<lean_lib>/Spec/**.lean
+- spec layer = <lean_dir>/Spec/**.lean (or <lean_dir>/<lean_lib>/Spec when lean_lib is set)
 - statements are `def <name> … : Prop := …` in files named Statements.lean
 - executable definitions live next to them (Defs.lean); no `variable` declarations
 - a statement's hash covers its own text plus the text of every spec-layer declaration it
@@ -127,9 +127,13 @@ def parse_file(path: Path, root: Path) -> list[Decl]:
     return decls
 
 
-def spec_dir(root: Path, cfg: dict) -> Path:
+def lean_base(root: Path, cfg: dict) -> Path:
     p = cfg["project"]
-    return root / p["lean_dir"] / p["lean_lib"] / "Spec"
+    return root / p["lean_dir"] / p["lean_lib"] if p.get("lean_lib") else root / p["lean_dir"]
+
+
+def spec_dir(root: Path, cfg: dict) -> Path:
+    return lean_base(root, cfg) / "Spec"
 
 
 def load_spec(root: Path, cfg: dict) -> list[Decl]:
@@ -273,7 +277,7 @@ def stamp(root: Path, cfg: dict, statement: str, text: str) -> str:
 
 
 def sorry_report(root: Path, cfg: dict) -> list[str]:
-    base = root / cfg["project"]["lean_dir"] / cfg["project"]["lean_lib"]
+    base = lean_base(root, cfg)
     hits = []
     for layer in ("Spec", "Bridge"):
         for f in sorted((base / layer).rglob("*.lean")) if (base / layer).is_dir() else []:

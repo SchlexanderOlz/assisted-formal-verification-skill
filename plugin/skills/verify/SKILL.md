@@ -28,7 +28,7 @@ Arguments: `$ARGUMENTS`
    only the frozen statement plus the definitions it uses. Give each of them **only** the path
    of its package directory. Never paste code, cards or intent text into their prompts. The
    plugin's guard hook blocks reads outside the package; do not try to work around it.
-2. **Spec layer** (`verification/lean/<Lib>/Spec/`): write or change it only during the initial
+2. **Spec layer** (`verification/lean/Spec/`): write or change it only during the initial
    run of a unit or when the owner explicitly asked. Unlock it with `lp spec unlock` at the
    start of such a run and `lp spec lock` at the end. Any other change: ask the owner first
    (with `--no-interrupt`: record it as an open question instead).

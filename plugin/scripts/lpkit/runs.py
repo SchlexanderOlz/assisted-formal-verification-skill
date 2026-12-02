@@ -27,7 +27,7 @@ def config_init(root: Path, units: list[str], host_language: str, test_command: 
         f'host_language = "{host_language}"',
         f'test_command = "{test_command}"',
         'lean_dir = "verification/lean"',
-        'lean_lib = "Verification"',
+        'lean_lib = ""   # Lean layers live in verification/lean/{Spec,Generated,Bridge}',
         'core_crate = "verification/core"',
         "",
         "[intent]",

@@ -21,7 +21,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "host_language": "typescript",
         "test_command": "npm test",
         "lean_dir": "verification/lean",
-        "lean_lib": "Verification",
+        "lean_lib": "",  # optional subfolder; default flat: verification/lean/{Spec,Generated,Bridge}
         "core_crate": "verification/core",
     },
     "intent": {"sources": ["docs", "vault", "decisions", "rules", "legal", "site"], "site_urls": []},

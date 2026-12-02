@@ -101,6 +101,7 @@ def main() -> int:
     ap.add_argument("--label", default="")
     ap.add_argument("--record", help="write a history entry with this description (eval/history/)")
     ap.add_argument("--dry-run", action="store_true", help="prepare the workspace and print the command only")
+    ap.add_argument("--keep-build", action="store_true", help="keep .lake (≈7 GB, Mathlib) and cargo target/ after scoring")
     a = ap.parse_args()
 
     fixture = REPO / "eval" / "fixtures" / a.fixture
@@ -163,6 +164,10 @@ def main() -> int:
                          "permission_mode": a.permission_mode, "units": [u["name"] for u in units], "label": a.label,
                          "plugin_commit": subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=REPO, capture_output=True, text=True).stdout.strip()}
     (out / "score.json").write_text(json.dumps(result, indent=2, ensure_ascii=False) + "\n")
+    if not a.keep_build:  # Mathlib alone unpacks to ~7 GB per Lean project
+        for big in [*ws.glob("verification/**/.lake"), *ws.glob("verification/**/target"), ws / ".stryker-tmp"]:
+            if big.is_dir():
+                shutil.rmtree(big, ignore_errors=True)
     md = scorer.markdown(result) + f"\nHarness: exit {exit_code}, {elapsed:.1f} min wall clock, run dir `{out}`\n"
     (out / "summary.md").write_text(md)
     print(md)

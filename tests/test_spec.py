@@ -15,7 +15,7 @@ def unrelated : Nat := 3
 end Spec.Fees
 """
 
-STMTS = """import Verification.Spec.Fees.Defs
+STMTS = """import Spec.Fees.Defs
 namespace Spec.Fees
 
 def fee_full_spec : Prop :=
@@ -29,7 +29,7 @@ end Spec.Fees
 
 @pytest.fixture
 def project(tmp_path):
-    base = tmp_path / "verification" / "lean" / "Verification" / "Spec" / "Fees"
+    base = tmp_path / "verification" / "lean" / "Spec" / "Fees"
     base.mkdir(parents=True)
     (base / "Defs.lean").write_text(DEFS)
     (base / "Statements.lean").write_text(STMTS)
@@ -47,7 +47,7 @@ def test_statements_and_dependencies(project):
 def test_hash_ignores_comments_and_whitespace_but_not_definitions(project):
     root, cfg = project
     before = spec.compute(root, cfg)
-    d = root / "verification/lean/Verification/Spec/Fees/Defs.lean"
+    d = root / "verification/lean/Spec/Fees/Defs.lean"
     d.write_text(DEFS.replace("def fee", "-- a comment\ndef fee").replace("then price", "then   price"))
     assert spec.compute(root, cfg) == before
     d.write_text(DEFS.replace("< 1440", "<= 1440"))
@@ -69,10 +69,10 @@ def test_freeze_needs_unlock_and_check_detects_drift_and_stamps(project):
     assert spec.check(root, cfg) == []
     # stamping twice replaces the old comment instead of stacking
     spec.stamp(root, cfg, "Spec.Fees.fee_full_spec", "Plain words again.")
-    text = (root / "verification/lean/Verification/Spec/Fees/Statements.lean").read_text()
+    text = (root / "verification/lean/Spec/Fees/Statements.lean").read_text()
     assert text.count("spec-hash:") == 2
     assert spec.check(root, cfg) == []
-    d = root / "verification/lean/Verification/Spec/Fees/Defs.lean"
+    d = root / "verification/lean/Spec/Fees/Defs.lean"
     d.write_text(DEFS.replace("< 120", "<= 120"))
     problems = spec.check(root, cfg)
     assert any("changed since it was frozen" in p for p in problems)
@@ -81,11 +81,11 @@ def test_freeze_needs_unlock_and_check_detects_drift_and_stamps(project):
 
 def test_sorry_and_variable_are_rejected(project):
     root, cfg = project
-    d = root / "verification/lean/Verification/Spec/Fees/Defs.lean"
+    d = root / "verification/lean/Spec/Fees/Defs.lean"
     d.write_text(DEFS.replace("def unrelated : Nat := 3", "variable (n : Nat)\ndef unrelated : Nat := 3"))
     with pytest.raises(LpError):
         spec.compute(root, cfg)
-    bridge = root / "verification/lean/Verification/Bridge"
+    bridge = root / "verification/lean/Bridge"
     bridge.mkdir(parents=True)
     (bridge / "Fees.lean").write_text("theorem t : True := by\n  sorry -- todo\n-- sorry in a comment is fine\n")
     hits = spec.sorry_report(root, cfg)

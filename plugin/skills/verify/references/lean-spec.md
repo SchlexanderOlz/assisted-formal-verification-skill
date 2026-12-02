@@ -1,11 +1,11 @@
 # Steps 7–9: the spec layer
 
-Layout inside the Lake project `verification/lean` (library `<Lib>`, default `Verification`):
+Layout inside the Lake project `verification/lean` (three Lean libraries, see `toolchain.md`):
 ```
-<Lib>/Spec/<Unit>/Defs.lean        executable definitions (Lean-native types), no Generated import
-<Lib>/Spec/<Unit>/Statements.lean  statements: `def <name> : Prop`, about the generated functions
-<Lib>/Generated/…                  Aeneas output (step 11; or a signature stub, see below)
-<Lib>/Bridge/<Unit>.lean           proofs: theorem <name>_holds : <name>
+Spec/<Unit>/Defs.lean        executable definitions (Lean-native types), no Generated import
+Spec/<Unit>/Statements.lean  statements: `def <name> : Prop`, about the generated functions
+Generated/<Crate>.lean       Aeneas output (step 11; or a signature stub, see below)
+Bridge/<Unit>.lean           proofs: theorem <name>_holds : <name>
 ```
 Project setup, imports and naming of generated functions: `references/toolchain.md` and
 `references/aeneas-proving.md`.
@@ -22,7 +22,7 @@ Project setup, imports and naming of generated functions: `references/toolchain.
 - Everything must be computable with `#eval`.
 
 `Statements.lean`:
-- `import <Lib>.Spec.<Unit>.Defs` and the generated module.
+- `import Spec.<Unit>.Defs` and the generated module (`import Generated.<Crate>`).
 - One `def <name> : Prop` per frozen card; for an entry function exactly one
   `<fn>_full_spec` of the form "for all valid inputs, the generated function returns `.ok r` and
   `r` (converted to Lean-native types) equals the reference function's result".
@@ -45,8 +45,8 @@ covering the statement and every spec-layer definition it uses.
    200–1000 inputs are enough; include every boundary example.
 2. Write `units/<unit>/EvalCheck.lean`:
    ```lean
-   import <Lib>.Spec.<Unit>.Defs
-   open <Lib>.Spec.<Unit>   -- or the namespace of the definitions
+   import Spec.<Unit>.Defs
+   open Spec.<Unit>   -- or the namespace of the definitions
 
    def cases : List (Nat × <input type>) := [(0, …), (1, …)]   -- generated from the JSON
 

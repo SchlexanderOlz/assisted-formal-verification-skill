@@ -9,7 +9,7 @@ verification/
   lean-proof.toml                 config (units, intent sources, caps, paths)
   core/                           pure Rust crate (step 10)
   bindings/                       napi-rs glue crate, not verified (step 13)
-  lean/                           Lake project: <Lib>/Spec, <Lib>/Generated, <Lib>/Bridge
+  lean/                           Lake project: Spec/, Generated/, Bridge/ (toolchain.md)
     spec.lock.json                statement hashes (lp spec freeze)
 .lean-proof/
   current                         id of the current run
@@ -100,7 +100,7 @@ List of `{id, unit, outcome, cards, summary, full_spec, frozen, owner_review, â€
 ## statements.json (steps 7â€“11, you)
 ```json
 [
-  {"name": "Spec.Fees.fee_full_spec", "lean_file": "verification/lean/<Lib>/Spec/Fees/Statements.lean",
+  {"name": "Spec.Fees.fee_full_spec", "lean_file": "verification/lean/Spec/Fees/Statements.lean",
    "kind": "full_functional", "cards": ["I1", "C1"], "outcome": "O3",
    "assumes": ["inputs are within the ranges of signature.md"], "not_covered": ["time-zone conversion (host)"],
    "eval_check": "pass",
