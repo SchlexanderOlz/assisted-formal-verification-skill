@@ -6,6 +6,9 @@ name: eval
 on:
   workflow_dispatch:
     inputs:
+      fixture:
+        description: trial fixture (eval/fixtures/<name>)
+        default: booking-core
       profile:
         description: quick (steps 0-6), front (0-9), full (0-14)
         default: quick
@@ -36,6 +39,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 300
     env:
+      FIXTURE: ${{ inputs.fixture || 'booking-core' }}
       PROFILE: ${{ inputs.profile || 'quick' }}
       UNITS: ${{ inputs.units || '' }}
       MODEL: ${{ inputs.model || 'opus' }}
@@ -67,11 +71,11 @@ jobs:
         if: env.PROFILE != 'quick'
         run: bash plugin/toolchain/install.sh
       - name: Install fixture dependencies
-        run: (cd eval/fixtures/booking-core/ground-truth && npm ci --no-audit --no-fund)
+        run: (cd "eval/fixtures/$FIXTURE/ground-truth" && npm ci --no-audit --no-fund)
       - name: Run and score the skill
         run: |
-          python3 eval/harness/run.py --fixture booking-core --profile "$PROFILE" --model "$MODEL" ${UNITS:+--units "$UNITS"} --label ci
-          RUN=$(ls -d "$LP_EVAL_RUNS"/booking-core/*-ci | tail -1)
+          python3 eval/harness/run.py --fixture "$FIXTURE" --profile "$PROFILE" --model "$MODEL" ${UNITS:+--units "$UNITS"} --label ci
+          RUN=$(ls -d "$LP_EVAL_RUNS/$FIXTURE"/*-ci | tail -1)
           echo "RUN=$RUN" >> "$GITHUB_ENV"
           cat "$RUN/summary.md" >> "$GITHUB_STEP_SUMMARY"
       - name: Upload run (workspace, transcript, score)
