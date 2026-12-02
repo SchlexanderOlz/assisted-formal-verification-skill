@@ -319,8 +319,16 @@ def freeze(root: Path, cfg: dict) -> dict:
         die("the spec layer is locked; only the initial run or an explicit owner task may freeze (lp spec unlock)")
     loose = outside_sections(root, cfg)
     if loose:
-        die("statements outside a section (expected Spec/<Section>/<Unit>/): " + ", ".join(loose[:5])
-            + "; see `lp spec layout` and move them with `lp spec move`")
+        locked = set((load_json(lock_path(root, cfg), {}) or {}).get("statements") or {})
+        frozen = sorted({d.file for d in statement_decls(load_spec(root, cfg)) if d.name in locked} & set(loose))
+        new = [f for f in loose if f not in frozen]
+        msg = "statements outside a section (expected Spec/<Section>/<Unit>/, namespace Spec.<Section>.<Unit>)."
+        if new:
+            msg += (" Not frozen yet: " + ", ".join(new[:5]) + ": move the unit's files and namespaces there yourself "
+                    "(`lp unit set <unit> --section <Section>` records the section; unit.json `lean` has the paths).")
+        if frozen:
+            msg += " Already frozen: " + ", ".join(frozen[:5]) + ": `lp spec layout` gives the `lp spec move` command."
+        die(msg)
     stmts = compute(root, cfg)
     lock_doc = {"frozen_at": now_iso(), "statements": stmts}
     dump_json(lock_path(root, cfg), lock_doc)

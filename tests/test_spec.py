@@ -230,5 +230,5 @@ def test_freeze_refuses_statements_outside_a_section(tmp_path):
     cfg = load_config(tmp_path)
     assert set(spec.compute(tmp_path, cfg)) == {"Spec.Fees.fee_full_spec", "Spec.Fees.other_stmt"}  # still readable
     spec.unlock(tmp_path, "r1", "x")
-    with pytest.raises(LpError, match="statements outside a section"):
+    with pytest.raises(LpError, match="statements outside a section .* Not frozen yet: .*Spec/Fees/Statements.lean: move"):
         spec.freeze(tmp_path, cfg)
