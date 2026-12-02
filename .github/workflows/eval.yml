@@ -54,7 +54,6 @@ jobs:
       RUNS: ${{ inputs.runs || vars.CHECK_RUNS || '2' }}
       UNITS: ${{ inputs.units || '' }}
       MODEL: ${{ inputs.model || 'opus' }}
-      LP_EVAL_RUNS: ${{ github.workspace }}/../eval-runs
       CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
     steps:
@@ -72,6 +71,9 @@ jobs:
         with:
           node-version: 24
       - uses: astral-sh/setup-uv@v10.4.1
+      - name: Runs directory outside the checkout
+        # an absolute path without '..' (upload-artifact rejects relative segments)
+        run: echo "LP_EVAL_RUNS=$RUNNER_TEMP/eval-runs" >> "$GITHUB_ENV"
       - name: Check credentials
         run: |
           if [ -z "$CLAUDE_CODE_OAUTH_TOKEN" ] && [ -z "$ANTHROPIC_API_KEY" ]; then
@@ -109,7 +111,10 @@ jobs:
       - name: Aggregate into a verdict
         run: |
           shopt -s nullglob
-          RUNDIRS=("$LP_EVAL_RUNS/$FIXTURE"/*-ci "$LP_EVAL_RUNS/$FIXTURE"/*-ci-r[0-9]*)
+          RUNDIRS=()
+          for d in "$LP_EVAL_RUNS/$FIXTURE"/*-ci "$LP_EVAL_RUNS/$FIXTURE"/*-ci-r[0-9]*; do
+            [ -d "$d" ] && RUNDIRS+=("$d")  # the run directories, not their .log files
+          done
           REPORT="$LP_EVAL_RUNS/$FIXTURE/ci-report"
           echo "REPORT=$REPORT" >> "$GITHUB_ENV"
           set +e
@@ -119,6 +124,7 @@ jobs:
           exit 0
       - name: Upload runs (workspaces, transcripts, scores, report)
         if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@v7
         with:
           name: eval-${{ env.FIXTURE }}-${{ env.PROFILE }}-${{ github.run_id }}

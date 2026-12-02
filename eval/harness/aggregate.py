@@ -82,6 +82,13 @@ def build(runs: list[dict], paths: list[str], baseline: dict, thresholds: dict, 
 
     gates = [f"run {i + 1}: {g}" for i, r in enumerate(runs) for g in r.get("gates") or []]
     reasons += [f"gate failed in {g}" for g in gates]
+    # a fatal outcome (a trap reported as bug!, a finding on clean code) is harm, not noise:
+    # one in any run blocks the verdict even when the means pass
+    for i, r in enumerate(runs):
+        items = r.get("planted") if isinstance(r.get("planted"), list) else []
+        for it in items:
+            if it.get("fatal"):
+                reasons.append(f"run {i + 1}: fatal outcome on {it['id']} ({it.get('how', 'fatal')})")
 
     base = baseline.get(fixture, {}).get(profile)
     comparable = bool(base and hh and base.get("harness_hash") == hh)

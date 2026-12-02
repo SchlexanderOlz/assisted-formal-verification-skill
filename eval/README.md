@@ -79,6 +79,8 @@ bug!, the next one got it right). So a check runs the skill **N times** and
 `SchlexanderOlz/prisma-schema-refactor`):
 
 - no gate failed in any run;
+- no **fatal** outcome in any run (a trap reported as bug!, a finding on the clean control):
+  that is harm, not noise, so it blocks the verdict even when every mean passes;
 - the mean of every metric reaches its `min` in `eval/thresholds.json` (per profile);
 - **stability**: the share of planted items with the same credit in every run reaches its
   `min` (needs ≥ 2 runs);

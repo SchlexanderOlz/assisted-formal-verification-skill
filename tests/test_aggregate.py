@@ -72,3 +72,12 @@ def test_missing_score_is_a_harness_error(tmp_path):
                            "--baseline", str(tmp_path / "none.json"), "--thresholds", str(tmp_path / "none.json")])
     assert code == 2
     assert (tmp_path / "rep" / "verdict.txt").read_text().startswith("HARNESS ERROR")
+
+
+def test_a_fatal_outcome_blocks_the_verdict_even_when_means_pass():
+    ok = run(planted={"P1": 1.0, "P2": 1.0})
+    bad = run(score=92.5, findings=0.875, planted={"P1": 1.0, "P2": 0.0})
+    bad["planted"][1].update({"fatal": True, "how": "false finding on the clean unit"})
+    rep = verdict([ok, bad])
+    assert rep["verdict"] == "NOT READY"
+    assert any("fatal outcome on P2" in x for x in rep["reasons"])
