@@ -62,7 +62,8 @@ one `full_spec: true` per side. Agent 2 additionally returns `source_conflicts`,
     {"aspect": "upper bound of the range", "current": "x < hi", "intended": "x <= hi", "source": {"path": "intent/vault/decisions/…md", "date": "2026-01-31", "quote": "…"}},
     {"aspect": "number of results", "current": "first 10", "intended": "all (assumed by Agent 2)", "source": null}
   ],
-  "superseded": [{"card": "C4", "by": "I2", "reason": "C4 encodes the behaviour I2's counterexample shows to be wrong"},
+  "superseded": [{"card": "C4", "by": "I2", "reason": "C4 encodes the behaviour I2's counterexample shows to be wrong",
+                  "keeps": "when lo <= x < hi: the result rounds half up (the part of C4 that still holds; optional)"},
                  {"card": "C7", "by": "assumptions", "reason": "describes the loader, not the pure core"}],
   "source_conflicts": [{"sources": ["code/… (docstring)", "intent/vault/decisions/…"], "note": "…", "winner": "decision 2026-01-31 (newer)"}]
 }

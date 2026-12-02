@@ -143,6 +143,20 @@ def test_focused_mode_asks_only_where_a_source_and_the_code_disagree():
                        ("only_current", "ties keep input order"): True}
 
 
+def test_the_kept_part_of_a_superseded_card_stays_visible():
+    """ADR-0001 rule 22."""
+    m = {"relations": [], "superseded": [
+        {"card": "C1", "by": "I1", "reason": "its range includes the flagged point", "keeps": "when 2 <= x < 9: odd values round half up"},
+        {"card": "C2", "by": "I1", "reason": "wholly wrong"}]}
+    res = classify("u", [card("C1"), card("C2")], [], m, None, "careful")
+    got = [(o["outcome"], o["cards"], o["summary"]) for o in res]
+    assert ("superseded", ["C1"], "When w: x") in got and ("superseded", ["C2"], "When w: x") in got
+    kept = [o for o in res if o.get("kept_from")]
+    assert [(o["outcome"], o["summary"], o["owner_review"]) for o in kept] == [
+        ("only_current", "when 2 <= x < 9: odd values round half up", True)]
+    assert not classify("u", [card("C1"), card("C2")], [], m, None)[1]["owner_review"]  # focused: kept, listed
+
+
 def test_review_groups_merge_bugs_with_the_same_counterexample():
     from lpkit.metrics import review_groups
     os_ = [

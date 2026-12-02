@@ -98,6 +98,8 @@ def validate_matching(doc: Any, current_ids: set[str], intended_ids: set[str]) -
         _req(s, ["card", "by"], where, out)
         if s.get("card") not in current_ids:
             out.append(f"{where}: unknown current card {s.get('card')!r}")
+        if "keeps" in s and not isinstance(s["keeps"], str):
+            out.append(f"{where}: 'keeps' must be a sentence (the part of the card that still holds, with its condition)")
     for i, s in enumerate(doc.get("source_conflicts", [])):
         if not isinstance(s, dict) or "note" not in s:
             out.append(f"source_conflicts[{i}]: needs at least a 'note'")

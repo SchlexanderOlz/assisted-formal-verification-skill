@@ -156,7 +156,10 @@ and guarantee. Write `units/<unit>/matching.json` (format in `run-layout.md`):
   needs data the pure core doesn't get — e.g. something the caller checks — is not testable;
   record the caller responsibility in the unit's `assumptions`.)
 - `superseded`: a current card that encodes behaviour an intended card with a source flags as
-  wrong. An Agent 1 card about code outside the pure core (lookups, pre-filtering, formatting)
+  wrong. When only part of the card is flagged (another rule in the same card, or the same rule
+  on inputs outside the flagged region, e.g. a rounding card whose range includes the buggy
+  boundary), write the part that still holds in `keeps`, with its condition: `lp classify`
+  makes it an `only_current` outcome, so it is not lost. An Agent 1 card about code outside the pure core (lookups, pre-filtering, formatting)
   is not proven: record its fact with `lp unit set <unit> --assumption '…'` and list the card
   here with `"by": "assumptions"`.
 - `source_conflicts`: disagreements between sources that Agent 2 did **not** already report

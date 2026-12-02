@@ -99,6 +99,12 @@ choices the plugin makes; each is general (not tied to a fixture) and can be rev
     `lp classify` only sets `owner_review` by mode. Why: after rule 19 the owner review load on
     the development fixture doubled (9 → 18 items for three functions), mostly details that
     change nothing; the owner wants a switch between sensitive and quiet.
+22. **A superseded card keeps what still holds.** A `superseded` entry may carry `keeps`: the
+    part of the current card that the superseding intended card does not flag, with its
+    condition. `lp classify` turns it into an `only_current` outcome. Why: in a focused-mode
+    check the main agent superseded the rounding card because its range included the buggy
+    24 h point; it noted the rounding was kept, but no outcome carried it, so the review never
+    showed an undocumented rounding rule.
 
 ## Open
 - Token caps per unit (spec §11) can't be measured from inside a session; the eval harness

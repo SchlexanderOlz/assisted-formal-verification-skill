@@ -162,7 +162,12 @@ def classify(unit: str, current: list[dict], intended: list[dict], matching: dic
         if cid in related_cur:
             continue
         if cid in superseded:
-            add("superseded", [cid], card, by=superseded[cid].get("by"), note=superseded[cid].get("reason"))
+            sup = superseded[cid]
+            add("superseded", [cid], card, by=sup.get("by"), note=sup.get("reason"))
+            keeps = str(sup.get("keeps") or "").strip()
+            if keeps:  # ADR-0001 rule 22: the part of the card that still holds stays visible
+                add("only_current", [cid], {"then": keeps}, kept_from=cid, label="current behaviour, not confirmed as intended",
+                    note=f"the part of {cid} that still holds after it was superseded by {sup.get('by')}")
         else:
             add("only_current", [cid], card, label="current behaviour, not confirmed as intended")
 

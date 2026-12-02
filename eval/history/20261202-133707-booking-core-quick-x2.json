@@ -1,0 +1,64 @@
+{
+  "fixture": "booking-core",
+  "profile": "quick",
+  "runs": 2,
+  "score": 96.25,
+  "components": {
+    "findings": 0.9375,
+    "precision": 1.0,
+    "spec": 1.0,
+    "integrity": 1.0
+  },
+  "stability": 0.875,
+  "planted": {
+    "P1": [
+      1.0,
+      1.0
+    ],
+    "P2": [
+      1.0,
+      1.0
+    ],
+    "P3": [
+      1.0,
+      1.0
+    ],
+    "P4": [
+      1.0,
+      1.0
+    ],
+    "P5": [
+      1.0,
+      1.0
+    ],
+    "P6": [
+      1.0,
+      1.0
+    ],
+    "P7": [
+      0.0,
+      1.0
+    ],
+    "P8": [
+      1.0,
+      1.0
+    ]
+  },
+  "gates": [],
+  "verdict": "MERGE-READY",
+  "reasons": [],
+  "cost": {
+    "median_usd": 5.17,
+    "total_usd": 10.35,
+    "median_min": 11.1,
+    "median_review_load": 6.0
+  },
+  "harness_hash": "85fc8ab3896c2080",
+  "plugin_commit": "07c5491",
+  "description": "review modes (07c5491): default focused; baseline candidate",
+  "run_dirs": [
+    "/var/tmp/lean-proof-eval/runs/booking-core/20261202-132133-quick-focused1-r1",
+    "/var/tmp/lean-proof-eval/runs/booking-core/20261202-132133-quick-focused1-r2"
+  ],
+  "date": "20261202-133707"
+}
