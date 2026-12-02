@@ -1,0 +1,66 @@
+{
+  "fixture": "booking-core",
+  "profile": "quick",
+  "runs": 2,
+  "score": 96.25,
+  "components": {
+    "findings": 0.9375,
+    "precision": 1.0,
+    "spec": 1.0,
+    "integrity": 1.0
+  },
+  "stability": 0.875,
+  "planted": {
+    "P1": [
+      1.0,
+      1.0
+    ],
+    "P2": [
+      1.0,
+      1.0
+    ],
+    "P3": [
+      1.0,
+      1.0
+    ],
+    "P4": [
+      1.0,
+      1.0
+    ],
+    "P5": [
+      1.0,
+      1.0
+    ],
+    "P6": [
+      1.0,
+      1.0
+    ],
+    "P7": [
+      1.0,
+      1.0
+    ],
+    "P8": [
+      1.0,
+      0.0
+    ]
+  },
+  "gates": [],
+  "verdict": "NOT READY",
+  "reasons": [
+    "run 2: fatal outcome on P8 (false finding on the clean unit)"
+  ],
+  "cost": {
+    "median_usd": 5.66,
+    "total_usd": 11.32,
+    "median_min": 9.4,
+    "median_review_load": 6.0
+  },
+  "harness_hash": "44abfb402b034781",
+  "plugin_commit": "be1f3fc",
+  "description": "connector test: vault/decisions only behind a notes connector, plugin be1f3fc",
+  "run_dirs": [
+    "/var/tmp/lean-proof-eval/runs/booking-core/20261202-142504-quick-conn1-r1",
+    "/var/tmp/lean-proof-eval/runs/booking-core/20261202-142504-quick-conn1-r2"
+  ],
+  "date": "20261202-144222"
+}
