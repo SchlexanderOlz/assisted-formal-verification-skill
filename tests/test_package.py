@@ -65,3 +65,20 @@ def test_intended_package_has_no_bodies_and_no_tests(unit):
     assert any(f.startswith("call-sites/") and "cancelBooking" in f for f in got)
     assert "intent/vault/decisions/2026-03-01-cancellation-policy.md" in got
     assert "sources.md" in got
+
+
+def test_backtranslate_all_builds_one_package_per_recorded_statement(unit):
+    root, udir = unit
+    spec = root / "verification" / "lean" / "Spec" / "Fees"
+    spec.mkdir(parents=True)
+    (spec / "Defs.lean").write_text("namespace Spec.Fees\n\n/-- intent words -/\ndef fee (p : Nat) : Nat := p\n\ndef validInput (p : Nat) : Bool := decide (p ≤ 9)\n\nend Spec.Fees\n")
+    (spec / "Statements.lean").write_text(
+        "import Spec.Fees.Defs\nnamespace Spec.Fees\n\nabbrev ValidArgs (p : Nat) : Prop := validInput p = true\n\n"
+        "def fee_full_spec : Prop := ∀ p, ValidArgs p → fee p = p\n\ndef fee_bounded : Prop := ∀ p, fee p ≤ p\n\nend Spec.Fees\n")
+    (udir / "statements.json").write_text(json.dumps([{"name": "Spec.Fees.fee_full_spec"}, {"name": "Spec.Fees.fee_bounded"}]))
+    lp(root, "package", "--unit", "cancellationFee", "--role", "backtranslate", "--all")
+    bt = udir / "packages" / "backtranslate"
+    assert sorted(p.name for p in bt.iterdir()) == ["Spec.Fees.fee_bounded", "Spec.Fees.fee_full_spec"]
+    full = (bt / "Spec.Fees.fee_full_spec" / "defs" / "Defs.lean").read_text()
+    assert "validInput" in full and "intent words" not in full  # transitive dep via ValidArgs, doc comments stripped
+    assert "ValidArgs" in (bt / "Spec.Fees.fee_full_spec" / "defs" / "Statements.lean").read_text()

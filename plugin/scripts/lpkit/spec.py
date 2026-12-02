@@ -43,6 +43,8 @@ class Decl:
     refs: set[str] = field(default_factory=set)
     text_start: int | None = None  # an `open … in` line right above belongs to the declaration
     context: str = ""  # the file's top-level import/open lines: they change name resolution
+    namespace: str = ""  # enclosing namespace, e.g. "Spec.Fees"
+    opens: list[str] = field(default_factory=list)  # namespaces opened before it (file `open`s + `open … in`)
 
     @property
     def is_prop(self) -> bool:
@@ -87,6 +89,7 @@ def parse_file(path: Path, root: Path) -> list[Decl]:
     doc_open: int | None = None
     open_in: int | None = None
     context: list[str] = []
+    opened: list[str] = []
     in_block = 0
     for idx, line in enumerate(lines):
         stripped = line.strip()
@@ -118,6 +121,8 @@ def parse_file(path: Path, root: Path) -> list[Decl]:
             boundaries.add(idx)
             if re.match(r"^(public import|import|open|export)\b", stripped):
                 context.append(" ".join(stripped.split()))
+            if re.match(r"^open\b", stripped):
+                opened += _opened_namespaces(stripped)
             doc_open = None
             open_in = None  # an `open … in` is consumed by the command right after it
             continue
@@ -127,7 +132,9 @@ def parse_file(path: Path, root: Path) -> list[Decl]:
             prefix = ".".join(n for k, n in ns if k == "namespace" and n)
             qualified = f"{prefix}.{short}" if prefix and not short.startswith("_root_.") else short.removeprefix("_root_.")
             starts.append((idx, kind, qualified, short.split(".")[-1]))
-            decls.append(Decl(kind, qualified, short.split(".")[-1], rel(root, path), idx, idx, "", doc_open, text_start=open_in))
+            opens = list(opened) + (_opened_namespaces(lines[open_in].strip()) if open_in is not None else [])
+            decls.append(Decl(kind, qualified, short.split(".")[-1], rel(root, path), idx, idx, "", doc_open,
+                              text_start=open_in, namespace=prefix, opens=opens))
             doc_open = None
             open_in = None
     # declaration ends: next declaration start, namespace/section/end line, or the next doc comment
@@ -146,6 +153,51 @@ def parse_file(path: Path, root: Path) -> list[Decl]:
     return decls
 
 
+def _opened_namespaces(line: str) -> list[str]:
+    """Namespaces an `open A B.C (x y) hiding z in` line brings into scope (A, B.C)."""
+    body = re.sub(r"^open\s+", "", line.strip())
+    body = re.sub(r"\s+in$", "", body)
+    body = re.sub(r"\(.*?\)", " ", body)  # `open Foo (bar)`: still makes Foo's names resolvable as Foo.x
+    body = re.split(r"\b(?:hiding|renaming)\b", body)[0]
+    return [w for w in body.split() if IDENT_RE.fullmatch(w)]
+
+
+def resolve(token: str, decl: Decl, by_name: dict[str, Decl]) -> str | None:
+    """The declaration `token` names inside `decl`, following Lean's lookup order.
+
+    Innermost enclosing namespace first (`A.B.x`, then `A.x`), then the root (`x`), then the
+    opened namespaces. Short names repeat across units (every unit may have its own
+    `validInput`), so a lookup by short name alone would hash the wrong definition.
+    """
+    parts = decl.namespace.split(".") if decl.namespace else []
+    for i in range(len(parts), 0, -1):
+        cand = ".".join(parts[:i]) + "." + token
+        if cand in by_name:
+            return cand
+    if token in by_name:
+        return token
+    for o in decl.opens:
+        cand = f"{o}.{token}"
+        if cand in by_name:
+            return cand
+    return None
+
+
+def references(decl: Decl, by_name: dict[str, Decl]) -> set[str]:
+    refs: set[str] = set()
+    for t in set(IDENT_RE.findall(normalize(decl.text))):
+        cands = [t]
+        if "." in t:  # `Hours.mk`, `Fees.fee`, `h.openMin`: also every prefix and the last segment
+            segs = t.split(".")
+            cands += [".".join(segs[:k]) for k in range(len(segs) - 1, 0, -1)] + [segs[-1]]
+        for c in cands:
+            r = resolve(c, decl, by_name)
+            if r and r != decl.name:
+                refs.add(r)
+                break
+    return refs
+
+
 def lean_base(root: Path, cfg: dict) -> Path:
     p = cfg["project"]
     return root / p["lean_dir"] / p["lean_lib"] if p.get("lean_lib") else root / p["lean_dir"]
@@ -162,17 +214,9 @@ def load_spec(root: Path, cfg: dict) -> list[Decl]:
     decls: list[Decl] = []
     for f in sorted(d.rglob("*.lean")):
         decls += parse_file(f, root)
-    names = {}
+    by_name = {x.name: x for x in decls}
     for x in decls:
-        names.setdefault(x.name, x)
-        names.setdefault(x.short, x)
-    for x in decls:
-        body = normalize(x.text)
-        tokens = set(IDENT_RE.findall(body))
-        expanded = set(tokens)
-        for t in tokens:  # `Spec.Fees.fee` also references `fee`
-            expanded.add(t.split(".")[-1])
-        x.refs = {names[t].name for t in expanded if t in names and names[t].name != x.name}
+        x.refs = references(x, by_name)
     return decls
 
 
@@ -309,7 +353,12 @@ def sorry_report(root: Path, cfg: dict) -> list[str]:
 def backtranslate_package(root: Path, cfg: dict, statement: str, dest: Path) -> list[str]:
     decls = load_spec(root, cfg)
     by_name = {d.name: d for d in decls}
-    target = by_name.get(statement) or next((d for d in decls if d.short == statement), None)
+    target = by_name.get(statement)
+    if target is None:
+        same = [d for d in decls if d.short == statement]
+        if len(same) > 1:
+            die(f"statement name {statement!r} is ambiguous; use one of: {', '.join(sorted(d.name for d in same))}")
+        target = same[0] if same else None
     if target is None:
         die(f"statement not found: {statement}")
     dest.mkdir(parents=True, exist_ok=True)

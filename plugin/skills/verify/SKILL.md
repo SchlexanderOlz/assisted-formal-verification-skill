@@ -155,15 +155,18 @@ again (counts as a loop round). Narrow properties are exempt.
 statements (`Spec/<Unit>/Statements.lean`, each a `def … : Prop` about the generated function
 named after the Rust signature of step 1). One statement per frozen card; the entry function
 gets one full functional statement: the frozen full spec of step 5 (current behaviour plus the
-bug! fixes, nothing else). Then `lp spec freeze --run <run>`.
+bug! fixes, nothing else). Record the statements in `units/<unit>/statements.json`. Run the
+step-8 check first and `lp spec freeze --run <run>` once it passes, so a fix in the
+definitions needs no re-freeze.
 
 **8. Consistency check across languages.** Dump the step-5 inputs with host outputs to JSON,
 evaluate the executable definitions on the same inputs (`lp evalcheck`, see `lean-spec.md`)
 and compare. Inputs inside a bug! region are compared with the intended value, all others
 with the host core. Any other difference → fix the definitions → step 7 again.
 
-**9. Back-translation.** For each statement: `lp package --role backtranslate --statement <name>`,
-spawn `lean-proof:back-translator` with that package path, save its answer to
+**9. Back-translation.** `lp package --run <run> --unit <unit> --role backtranslate --all` builds one
+package per statement listed in `statements.json` (or `--statement <name>` for one). For each,
+spawn `lean-proof:back-translator` with that package path (all in parallel), save its answer to
 `units/<unit>/backtranslation/<name>.json`. Compare it with the card(s) the statement came
 from: same precondition, guarantee and edge-case results? Mismatch → rewrite (step 7).
 Match → `lp spec stamp` writes the plain-language text and hash as the doc comment.

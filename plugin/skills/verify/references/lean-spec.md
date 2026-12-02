@@ -37,8 +37,10 @@ Before the port exists, make the statements typecheck against a **signature stub
 crate with the final signatures and bodies `panic!()`, run through Charon + Aeneas into
 `Generated/`. Regenerate from the real port in step 11; the statements don't change.
 
-Then `lp spec unlock` (if not yet), `lp spec freeze`. The lock records one hash per statement
-covering the statement and every spec-layer definition it uses.
+Then `lp spec unlock` (if not yet); run the step-8 check, and `lp spec freeze` once it passes.
+The lock records one hash per statement covering the statement and every spec-layer definition
+it uses (names resolve like Lean does: enclosing namespace first, then root, then `open`ed
+namespaces, so each unit may have its own `validInput`).
 
 ## Step 8: `#eval` consistency check
 1. Dump the step-5 inputs: a small vitest/tsx script that replays the same seeded generators
@@ -64,8 +66,9 @@ covering the statement and every spec-layer definition it uses.
    Record `"eval_check": "pass"` in statements.json.
 
 ## Step 9: back-translation
-`lp package --unit <unit> --role backtranslate --statement <name>` builds a package with only the
-statement and the definitions it uses (doc comments stripped). Spawn
+`lp package --unit <unit> --role backtranslate --all` builds one package per statement in
+`statements.json` (`--statement <name>` for a single one), each with only the statement and the
+definitions it uses (doc comments stripped). Spawn
 `lean-proof:back-translator` with that path; save its JSON to
 `units/<unit>/backtranslation/<name>.json`. Compare with the source card(s):
 - precondition, guarantee and every boundary must say the same;

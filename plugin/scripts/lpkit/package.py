@@ -83,12 +83,19 @@ def build(root: Path, cfg: dict, rdir: Path, unit: str, role: str, scout_file: P
         die(f"unknown unit {unit}")
     info = load_json(udir / "unit.json")
     if role == "backtranslate":
-        if not statement:
-            die("--statement is required for the backtranslate package")
-        dest = udir / "packages" / "backtranslate" / statement
-        if dest.exists():
-            shutil.rmtree(dest)
-        return [str(dest / f) for f in speclib.backtranslate_package(root, cfg, statement, dest)]
+        if statement:
+            names = [statement]
+        else:  # --all: every statement recorded for the unit in step 7
+            names = [str(x["name"]) for x in load_json(udir / "statements.json", []) if isinstance(x, dict) and x.get("name")]
+            if not names:
+                die(f"no statements recorded in {rel(root, udir / 'statements.json')} (step 7); pass --statement <name>")
+        written: list[str] = []
+        for name in names:
+            dest = udir / "packages" / "backtranslate" / name
+            if dest.exists():
+                shutil.rmtree(dest)
+            written += [str(dest / f) for f in speclib.backtranslate_package(root, cfg, name, dest)]
+        return written
 
     if role not in ("current", "intended"):
         die("role must be current, intended or backtranslate")

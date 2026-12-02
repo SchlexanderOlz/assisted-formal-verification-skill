@@ -68,6 +68,7 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--role", required=True, choices=["current", "intended", "backtranslate"])
     s.add_argument("--scout", help="scout JSON (default units/<unit>/scout.json)")
     s.add_argument("--statement", help="statement name (backtranslate)")
+    s.add_argument("--all", action="store_true", help="backtranslate: one package per statement in units/<unit>/statements.json")
 
     s = sub.add_parser("ts", help="TypeScript helpers (outline, strip, callsites)")
     s.add_argument("action", choices=["outline", "strip", "callsites"])
@@ -152,6 +153,8 @@ def main(argv: list[str] | None = None) -> int:
                                  assumption=a.assumption, switch_over=a.switch_over, port=a.port))
     elif a.cmd == "package":
         rdir = run_dir(root, a.run)
+        if a.role == "backtranslate" and not (a.statement or a.all):
+            raise LpError("backtranslate needs --statement <name> or --all")
         files = packagelib.build(root, cfg, rdir, a.unit, a.role, Path(a.scout) if a.scout else None, a.statement)
         pk = rdir / "units" / a.unit / "packages"
         if a.role != "backtranslate" and (pk / "current").is_dir() and (pk / "intended").is_dir():

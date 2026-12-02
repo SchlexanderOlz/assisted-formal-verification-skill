@@ -122,3 +122,60 @@ def test_backtranslate_package_has_no_doc_comments(project, tmp_path):
     assert files == ["statement.lean", "defs/Defs.lean"]
     assert "INTENT TEXT" not in (dest / "statement.lean").read_text()
     assert "unrelated" not in (dest / "defs" / "Defs.lean").read_text()
+
+
+def _unit(ns, limit):
+    defs = f"""namespace Spec.{ns}
+
+def validInput (p : Nat) : Bool := decide (p ≤ {limit})
+
+def model (p : Nat) : Nat := p
+
+end Spec.{ns}
+"""
+    stmts = f"""import Spec.{ns}.Defs
+open Aeneas Aeneas.Std Result
+
+namespace Spec.{ns}
+
+abbrev ValidArgs (p : Nat) : Prop := validInput p = true
+
+def full_spec : Prop := ∀ p, ValidArgs p → model p = p
+
+end Spec.{ns}
+"""
+    return defs, stmts
+
+
+def test_same_short_names_in_several_units_resolve_per_namespace(tmp_path):
+    """Every unit may define its own `validInput`/`ValidArgs`; each statement must hash its own."""
+    for ns, limit in (("Fees", 10), ("Pricing", 20), ("Slots", 30)):
+        base = tmp_path / "verification" / "lean" / "Spec" / ns
+        base.mkdir(parents=True)
+        d, s = _unit(ns, limit)
+        (base / "Defs.lean").write_text(d)
+        (base / "Statements.lean").write_text(s)
+    (tmp_path / ".lean-proof").mkdir()
+    cfg = load_config(tmp_path)
+    before = spec.compute(tmp_path, cfg)
+    assert before["Spec.Pricing.full_spec"]["deps"] == ["Spec.Pricing.ValidArgs", "Spec.Pricing.model", "Spec.Pricing.validInput"]
+    assert before["Spec.Slots.full_spec"]["deps"] == ["Spec.Slots.ValidArgs", "Spec.Slots.model", "Spec.Slots.validInput"]
+    # changing one unit's validity predicate changes exactly that unit's statement hash
+    f = tmp_path / "verification/lean/Spec/Pricing/Defs.lean"
+    f.write_text(f.read_text().replace("≤ 20", "≤ 21"))
+    after = spec.compute(tmp_path, cfg)
+    assert after["Spec.Pricing.full_spec"]["hash"] != before["Spec.Pricing.full_spec"]["hash"]
+    assert after["Spec.Fees.full_spec"]["hash"] == before["Spec.Fees.full_spec"]["hash"]
+    assert after["Spec.Slots.full_spec"]["hash"] == before["Spec.Slots.full_spec"]["hash"]
+
+
+def test_opened_namespaces_and_qualified_names_resolve(tmp_path):
+    base = tmp_path / "verification" / "lean" / "Spec" / "A"
+    base.mkdir(parents=True)
+    (base / "Defs.lean").write_text("namespace Spec.A\n\nstructure Box where\n  v : Nat\n\ndef unbox (b : Box) : Nat := b.v\n\nend Spec.A\n")
+    (base / "Statements.lean").write_text(
+        "import Spec.A.Defs\nopen Spec.A\n\ndef s1 : Prop := ∀ n, unbox (Box.mk n) = n\n\ndef s2 : Prop := Spec.A.unbox ⟨1⟩ = 1\n")
+    (tmp_path / ".lean-proof").mkdir()
+    got = spec.compute(tmp_path, load_config(tmp_path))
+    assert got["s1"]["deps"] == ["Spec.A.Box", "Spec.A.unbox"]
+    assert got["s2"]["deps"] == ["Spec.A.Box", "Spec.A.unbox"]
