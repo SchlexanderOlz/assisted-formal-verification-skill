@@ -122,7 +122,7 @@ def layout(root: Path, cfg: dict) -> list[dict]:
         if r["section"] is None or "/" in (r["section"] or "") or (want and want != r["section"]):
             action = f"lp spec move --unit {name} --section {want or '<Section>'}"
         elif not want and c:
-            action = f"lp spec move --unit {name} --section {r['section']}   (records the section in lean-proof.toml)"
+            action = f"lp spec move --unit {name} --section {r['section']}  # records the section in lean-proof.toml"
         else:
             action = None
         rows.append({**r, "config_unit": c["name"] if c else None, "config_section": want, "action": action})
