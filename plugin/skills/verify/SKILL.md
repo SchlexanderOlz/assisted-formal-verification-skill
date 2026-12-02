@@ -214,8 +214,12 @@ package per statement listed in `statements.json` (or `--statement <name>` for o
 spawn `lean-proof:back-translator` with that package path (all in parallel), save its answer to
 `units/<unit>/backtranslation/<name>.json`. Compare it with the card(s) the statement came
 from: same precondition, guarantee and edge-case results? Mismatch → rewrite (step 7).
-Match → `lp spec stamp` writes the plain-language text and hash as the doc comment.
-Record verdicts in `units/<unit>/statements.json`.
+Match → `lp spec stamp --statement <name> --text-file <file> --tldr "<its tldr>"` writes the
+plain-language text, its one-sentence TL;DR below it and the hash as the doc comment. Record
+verdicts in `units/<unit>/statements.json` with the text and the TL;DR
+(`back_translation: {verdict, text, tldr, examples}`). The TL;DR is the back-translator's own
+sentence: one sentence in everyday words, no brackets, symbols or code names; `lp` rejects one
+that breaks this, so ask the back-translator again rather than rewording it yourself.
 
 **10. Port to Rust** (`references/port.md`). Pure core crate in the Aeneas subset, implementing
 the **intended** behaviour (bug! fixed). `overflow-checks = true`. Formatting/labels stay in

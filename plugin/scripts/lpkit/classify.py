@@ -27,6 +27,8 @@ INFERRED = ("Agent 2 inferred this without a source (confidence low) and the hos
             "no bug! without a source; the owner decides whether it should hold")
 ASSUMED = ("Agent 2 filled this in without a source (the card's `assumed` list) and the host does it: "
            "current behaviour, not confirmed as intended")
+QUESTION = ("no source decides this, and the code differs from what an independent reading of the sources "
+            "assumed; the proofs keep what the code does until the owner decides (ADR-0001 rule 29)")
 
 
 def _inferred(card: dict) -> bool:
@@ -73,8 +75,12 @@ def load_unit_inputs(udir: Path) -> tuple[list[dict], list[dict], dict, dict | N
     return current, intended, matching, props
 
 
-def needs_owner(outcome: str, mode: str, inferred: bool = False) -> bool:
-    """focused: bug! and unknowns that rest on a source; careful: everything in OWNER."""
+def needs_owner(outcome: str, mode: str, inferred: bool = False, question: bool = False) -> bool:
+    """focused: bug!, unknowns that rest on a source, and open questions (an aspect of the full
+    spec where the code and Agent 2's reading differ and no source decides); careful: also
+    everything else in OWNER."""
+    if question:
+        return True
     if mode == "careful":
         return outcome in OWNER
     return outcome == "bug" or (outcome == "unknown" and not inferred)
@@ -93,11 +99,14 @@ def classify(unit: str, current: list[dict], intended: list[dict], matching: dic
         return r if r and r.get("status") == "fail" else None
 
     outcomes: list[dict] = []
-    seen: set[tuple[str, tuple[str, ...], str]] = set()
+    seen: set[tuple[str, ...]] = set()
     assumed_seen: set[str] = set()
+    open_diffs = [d for d in matching.get("full_spec_diffs", []) if isinstance(d, dict) and not d.get("source")]
+    # an assumed item that is also an open question is asked once, as the question
+    asked = {" ".join(str(d.get("assumed") or "").lower().split()) for d in open_diffs} - {""}
 
     def add(outcome: str, cards: list[str], primary: dict, inferred: bool = False, **extra: Any) -> None:
-        key = (outcome, tuple(sorted(cards)), str(extra.get("assumed") or ""))
+        key = (outcome, tuple(sorted(cards)), str(extra.get("assumed") or ""), str((extra.get("question") or {}).get("aspect") or ""))
         if key in seen:
             return
         seen.add(key)
@@ -109,7 +118,7 @@ def classify(unit: str, current: list[dict], intended: list[dict], matching: dic
             "summary": _text(primary),
             "full_spec": bool(primary.get("full_spec")),
             "frozen": outcome in FROZEN,
-            "owner_review": needs_owner(outcome, mode, inferred),
+            "owner_review": needs_owner(outcome, mode, inferred, bool(extra.get("question"))),
         }
         if inferred:
             rec["inferred"] = True
@@ -120,7 +129,7 @@ def classify(unit: str, current: list[dict], intended: list[dict], matching: dic
         """The intended card holds on the host: what Agent 2 assumed is current behaviour, not intent."""
         for a in _assumed(icard):
             norm = " ".join(a.lower().split())
-            if norm in assumed_seen:
+            if norm in assumed_seen or norm in asked:
                 continue
             assumed_seen.add(norm)
             add("only_current", cards, {"when": icard.get("when", ""), "then": a}, assumed=a,
@@ -157,6 +166,14 @@ def classify(unit: str, current: list[dict], intended: list[dict], matching: dic
             else:
                 add("gap", [c, i], cur[c], prove=c, note=r.get("note") or f"{i} (intended) is stronger than {c} (current); the weaker one is proven")
                 held([c, i], inten[i])
+
+    full_cards = [c for c, card in cur.items() if card.get("full_spec")] + [i for i, card in inten.items() if card.get("full_spec")]
+    for d in open_diffs:
+        aspect = " ".join(str(d.get("aspect") or "").split()) or "an aspect of the full spec"
+        add("only_current", full_cards, {"then": f"{aspect}: the code does this: {d.get('current')}. No source decides; "
+                                                  f"an independent reading assumed: {d.get('intended')}."},
+            question={"aspect": aspect, "current": d.get("current"), "intended": d.get("intended")},
+            label="open question: no source decides", note=QUESTION)
 
     for cid, card in cur.items():
         if cid in related_cur:

@@ -22,6 +22,12 @@ Explain:
 3. **What it does not say**: inputs or behaviours it leaves open.
 4. **Examples**: 2–3 concrete edge cases with the value the definitions produce, computed by
    hand step by step from `defs/` (e.g. the exact boundary, one below, one above).
+5. **TL;DR**: one short sentence in everyday words saying what the statement proves, for a
+   reader who reads nothing else. Aim for 15 words or fewer, never more than 25. No brackets,
+   symbols, numbers in code form, Lean or code names (`validInput`, `Nat`, `heater_full_spec`):
+   say "the heater", not `heaterState`. Keep only what the reader needs to recognise the
+   rule; the boundaries and exceptions stay in the guarantee above.
+   Example: "The heater is off whenever the room is warmer than the chosen temperature."
 
 Answer with one JSON object and nothing else:
 
@@ -31,6 +37,7 @@ Answer with one JSON object and nothing else:
   "precondition": "…",
   "guarantee": "…",
   "not_covered": ["…"],
-  "examples": [{"input": "…", "result": "…", "why": "…"}]
+  "examples": [{"input": "…", "result": "…", "why": "…"}],
+  "tldr": "…"
 }
 ```

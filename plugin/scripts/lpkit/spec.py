@@ -220,8 +220,26 @@ def load_spec(root: Path, cfg: dict) -> list[Decl]:
     return decls
 
 
+def is_statement_file(file: str) -> bool:
+    """Statements live in `<Unit>/Statements.lean`, or split by rule group in `<Unit>/Statements/*.lean`."""
+    parts = Path(file).parts
+    return bool(parts) and (parts[-1] == "Statements.lean" or "Statements" in parts[:-1])
+
+
 def statement_decls(decls: list[Decl]) -> list[Decl]:
-    return [d for d in decls if d.file.endswith("Statements.lean") and d.is_prop]
+    return [d for d in decls if is_statement_file(d.file) and d.is_prop]
+
+
+def outside_sections(root: Path, cfg: dict) -> list[str]:
+    """Statement files not under Spec/<Section>/<Unit>/ (the layout before sections, ADR-0001 rule 27)."""
+    base = spec_dir(root, cfg)
+    out = []
+    for f in sorted(base.rglob("*.lean")) if base.is_dir() else []:
+        parts = f.relative_to(base).parts
+        folder = parts[: parts.index("Statements")] if "Statements" in parts[:-1] else parts[:-1]
+        if is_statement_file(str(f)) and len(folder) != 2:
+            out.append(rel(root, f))
+    return out
 
 
 def closure(decl: Decl, by_name: dict[str, Decl]) -> list[Decl]:
@@ -268,7 +286,7 @@ def compute(root: Path, cfg: dict) -> dict[str, dict]:
         h, deps = statement_hash(s, by_name)
         out[s.name] = {"hash": h, "file": s.file, "deps": deps}
     if not out:
-        die("no statements found (expected `def <name> … : Prop` in Spec/**/Statements.lean)")
+        die("no statements found (expected `def <name> … : Prop` in Spec/<Section>/<Unit>/Statements.lean)")
     return out
 
 
@@ -289,6 +307,10 @@ def lock(root: Path) -> None:
 def freeze(root: Path, cfg: dict) -> dict:
     if not is_unlocked(root):
         die("the spec layer is locked; only the initial run or an explicit owner task may freeze (lp spec unlock)")
+    loose = outside_sections(root, cfg)
+    if loose:
+        die("statements outside a section (expected Spec/<Section>/<Unit>/): " + ", ".join(loose[:5])
+            + "; see `lp spec layout` and move them with `lp spec move`")
     stmts = compute(root, cfg)
     lock_doc = {"frozen_at": now_iso(), "statements": stmts}
     dump_json(lock_path(root, cfg), lock_doc)
@@ -342,8 +364,15 @@ def wrap_doc(body: str, width: int = DOC_WIDTH) -> list[str]:
     return out
 
 
-def stamp(root: Path, cfg: dict, statement: str, text: str) -> str:
-    """Replace the doc comment above `statement` with `text` plus the current hash."""
+def stamp(root: Path, cfg: dict, statement: str, text: str, tldr: str | None = None) -> str:
+    """Replace the doc comment above `statement` with `text`, its TL;DR below it, and the current hash."""
+    from .schema import check_tldr
+
+    if tldr is None:
+        die("stamp needs --tldr: one short sentence in plain words saying what the statement proves")
+    bad = check_tldr(tldr)
+    if bad:
+        die("--tldr: " + "; ".join(bad))
     decls = load_spec(root, cfg)
     by_name = {d.name: d for d in decls}
     target = by_name.get(statement) or next((d for d in decls if d.short == statement), None)
@@ -355,6 +384,8 @@ def stamp(root: Path, cfg: dict, statement: str, text: str) -> str:
     body = text.strip().replace("-/", "- /")
     # "Not covered" always stands apart, so the limit of the guarantee can't be read past
     body = re.sub(r"\s*\b(Not covered:)", r"\n\n\1", body, flags=re.I).strip()
+    body = re.sub(r"\n*^\s*TL;DR:.*\Z", "", body, flags=re.M | re.S).strip()  # the TL;DR comes from --tldr
+    body += "\n\nTL;DR: " + " ".join(tldr.split())
     doc = ["/--", *wrap_doc(body), "", f"spec-hash: {h[:12]}", "-/"]
     start = target.doc_start if target.doc_start is not None else target.start
     new = lines[:start] + doc + lines[target.start :]

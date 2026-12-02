@@ -27,7 +27,7 @@ from .spec import lean_base, lock_path
 STANDARD = ("propext", "Classical.choice", "Quot.sound")
 
 # One JSON line per Bridge theorem (its axioms, the statement it proves) and per spec statement
-# (a `def … : Prop` in a `Spec.….Statements` module). Checked with Lean v4.36.0.
+# (a `def … : Prop` in a `Spec.….Statements` module or below one). Checked with Lean v4.36.0.
 SCRIPT = """\
 import Lean
 __IMPORTS__
@@ -40,7 +40,7 @@ open Lean in
   for i in [0:names.size] do
     let m := names[i]!
     let bridge := (`Bridge).isPrefixOf m
-    let spec := (`Spec).isPrefixOf m && m.getString! == "Statements"
+    let spec := (`Spec).isPrefixOf m && (m.components.contains `Statements)
     if !(bridge || spec) then continue
     for c in data[i]!.constNames do
       match env.find? c with

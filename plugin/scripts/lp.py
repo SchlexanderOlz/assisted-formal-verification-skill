@@ -15,7 +15,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from lpkit import axioms as axiomslib  # noqa: E402
 from lpkit import classify as classifylib  # noqa: E402
 from lpkit import evalcheck as evalchecklib  # noqa: E402
+from lpkit import index as indexlib  # noqa: E402
+from lpkit import layout as layoutlib  # noqa: E402
 from lpkit import mutation as mutationlib  # noqa: E402
+from lpkit import nextsteps as nextlib  # noqa: E402
 from lpkit import package as packagelib  # noqa: E402
 from lpkit import review as reviewlib  # noqa: E402
 from lpkit import runs as runslib  # noqa: E402
@@ -80,6 +83,8 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("unit")
     s.add_argument("--run")
     s.add_argument("--kind", choices=["entry", "helper"])
+    s.add_argument("--section", help="domain area of the unit (PascalCase, e.g. Booking): its Lean files go to "
+                   "Spec/<Section>/<Unit>/; also written to lean-proof.toml")
     s.add_argument("--pure-core", help="<file>:<function> of the pure core")
     s.add_argument("--lines", help="line range of the pure core, e.g. 10-48")
     s.add_argument("--step0", help="JSON (or file) with the step-0 check: {extracted, inputs, identical, details}")
@@ -123,13 +128,20 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--lines", required=True, help="line range of the pure core, e.g. 10-48")
     s.add_argument("--equivalent", action="append", default=[], help="<mutant id>:<reason> (repeatable)")
 
-    s = sub.add_parser("spec", help="spec layer: freeze | check | stamp | unlock | lock | sorry | axioms | list "
-                       "(axioms: Lean checks which axioms every Bridge proof rests on; with --run also each "
-                       "statement marked proven, written to <run>/axioms.json)")
-    s.add_argument("action", choices=["freeze", "check", "stamp", "unlock", "lock", "sorry", "axioms", "list"])
+    s = sub.add_parser("spec", help="spec layer: freeze | check | stamp | unlock | lock | sorry | axioms | list | "
+                       "layout | move | index (axioms: Lean checks which axioms every Bridge proof rests on; with "
+                       "--run also each statement marked proven, written to <run>/axioms.json. layout: where each "
+                       "unit's Lean files are and which to move into its section; move: put --unit into --section; "
+                       "index: write verification/PROOFS.md, --check fails when it is out of date)")
+    s.add_argument("action", choices=["freeze", "check", "stamp", "unlock", "lock", "sorry", "axioms", "list",
+                                      "layout", "move", "index"])
     s.add_argument("--run")
+    s.add_argument("--unit", help="move: the unit")
+    s.add_argument("--section", help="move: its section (PascalCase, e.g. Booking)")
+    s.add_argument("--check", action="store_true", help="index: only check that PROOFS.md is up to date")
     s.add_argument("--statement")
     s.add_argument("--text-file", help="plain-language back-translation for `stamp`")
+    s.add_argument("--tldr", help="stamp: one short sentence in plain words, what the statement proves")
     s.add_argument("--reason", default="initial run")
 
     s = sub.add_parser("evalcheck", help="step 8: compare Lean #eval output with expected values, and check that "
@@ -147,6 +159,24 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--attempts", type=int, default=0)
     s.add_argument("--reason", default="")
     s.add_argument("--summary", default="")
+
+    s = sub.add_parser("next", help="the owner's next steps: list them (from run.json), or add one only the main "
+                       "agent knows (a PR to merge, a check to make required)")
+    s.add_argument("action", choices=["add", "list"])
+    s.add_argument("--run")
+    s.add_argument("--what", default="", help="add: the step, one sentence")
+    s.add_argument("--where", default="", help="add: where to do it (a PR link, a file)")
+    s.add_argument("--how", default="", help="add: how, one sentence")
+
+    s = sub.add_parser("decision", help="record the owner's answer to a review item as a dated decision in "
+                       "verification/decisions/ (read by every later run)")
+    s.add_argument("action", choices=["add", "list"])
+    s.add_argument("--run", help="the run whose review the owner answered (its title names it)")
+    s.add_argument("--unit")
+    s.add_argument("--outcome", help="the item's id, e.g. O11")
+    s.add_argument("--answer", choices=list(nextlib.ANSWERS))
+    s.add_argument("--text", default="", help="change: what it should do instead (keep: an optional note)")
+    s.add_argument("--title", default="", help="optional title of the decision file")
 
     s = sub.add_parser("assemble", help="build run.json from the unit files and compute metrics")
     s.add_argument("--run")
@@ -216,7 +246,8 @@ def main(argv: list[str] | None = None) -> int:
             out(load_json(rdir / "units" / a.unit / "unit.json"))
         else:
             out(runslib.unit_set(rdir, a.unit, kind=a.kind, pure_core=a.pure_core, lines=a.lines, step0=a.step0, step=a.step,
-                                 assumption=a.assumption, switch_over=a.switch_over, port=a.port))
+                                 assumption=a.assumption, switch_over=a.switch_over, port=a.port, section=a.section,
+                                 root=root))
     elif a.cmd == "package":
         rdir = run_dir(root, a.run)
         if a.role == "backtranslate" and not (a.statement or a.all):
@@ -312,7 +343,7 @@ def main(argv: list[str] | None = None) -> int:
         elif a.action == "stamp":
             if not (a.statement and a.text_file):
                 raise LpError("stamp needs --statement and --text-file")
-            h = speclib.stamp(root, cfg, a.statement, Path(a.text_file).read_text(encoding="utf-8"))
+            h = speclib.stamp(root, cfg, a.statement, Path(a.text_file).read_text(encoding="utf-8"), a.tldr)
             out(f"stamped {a.statement} with spec-hash {h[:12]}")
         elif a.action == "sorry":
             hits = speclib.sorry_report(root, cfg)
@@ -323,6 +354,28 @@ def main(argv: list[str] | None = None) -> int:
             text, ok = axiomslib.summary(res)
             out(text)
             return 0 if ok else 1
+        elif a.action == "layout":
+            rows = layoutlib.layout(root, cfg)
+            todo = [r["action"] for r in rows if r["action"]]
+            out({"units": rows, "todo": todo})
+            return 0
+        elif a.action == "move":
+            if not (a.unit and a.section):
+                raise LpError("spec move needs --unit and --section")
+            rdir = None
+            try:
+                rdir = run_dir(root, a.run)
+            except LpError:
+                if a.run:
+                    raise
+            out(layoutlib.move(root, cfg, rdir, a.unit, a.section))
+        elif a.action == "index":
+            fresh, path = indexlib.write(root, cfg, check_only=a.check)
+            if a.check:
+                out(f"{rel(root, path)} is up to date" if fresh else
+                    f"{rel(root, path)} is out of date: run `lp spec index` and commit it")
+                return 0 if fresh else 1
+            out(f"{rel(root, path)} {'unchanged' if fresh else 'written'}")
         else:
             out(speclib.compute(root, cfg))
     elif a.cmd == "evalcheck":
@@ -345,6 +398,28 @@ def main(argv: list[str] | None = None) -> int:
             out(runslib.open_item_add(rdir, a.unit, a.statement, a.attempts, a.reason, a.summary))
         else:
             out(load_json(rdir / "open-items.json", []))
+    elif a.cmd == "next":
+        rdir = run_dir(root, a.run)
+        if a.action == "add":
+            nextlib.add_item(rdir, a.what, a.where, a.how)
+        if not (rdir / "run.json").is_file():
+            out(nextlib.agent_items(rdir))
+        else:
+            out("\n".join(nextlib.render(nextlib.compute(load_json(rdir / "run.json"), rdir))))
+    elif a.cmd == "decision":
+        if a.action == "list":
+            folder = root / nextlib.DECISIONS_REL
+            out(sorted(rel(root, f) for f in folder.glob("*.md")) if folder.is_dir() else [])
+        else:
+            if not (a.unit and a.outcome and a.answer):
+                raise LpError("decision add needs --unit, --outcome and --answer keep|change")
+            rdir = None
+            try:
+                rdir = run_dir(root, a.run)
+            except LpError:
+                if a.run:
+                    raise
+            out(nextlib.decision_add(root, rdir, a.unit, a.outcome, a.answer, a.text, a.title))
     elif a.cmd == "assemble":
         rdir = run_dir(root, a.run)
         run = runslib.assemble(root, cfg, rdir)
@@ -353,7 +428,8 @@ def main(argv: list[str] | None = None) -> int:
         rdir = run_dir(root, a.run)
         text = reviewlib.render(rdir)
         (rdir / "review.md").write_text(text, encoding="utf-8")
-        out(f"wrote {rel(root, rdir / 'review.md')}")
+        steps = nextlib.render(nextlib.compute(load_json(rdir / "run.json"), rdir))
+        out(f"wrote {rel(root, rdir / 'review.md')}\n\n" + "\n".join(steps).rstrip())
     elif a.cmd == "validate":
         rdir = run_dir(root, a.run)
         problems = runslib.validate(rdir)

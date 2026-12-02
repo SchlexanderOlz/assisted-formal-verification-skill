@@ -103,6 +103,14 @@ def validate_matching(doc: Any, current_ids: set[str], intended_ids: set[str]) -
     for i, s in enumerate(doc.get("source_conflicts", [])):
         if not isinstance(s, dict) or "note" not in s:
             out.append(f"source_conflicts[{i}]: needs at least a 'note'")
+    for i, d in enumerate(doc.get("full_spec_diffs", [])):
+        where = f"full_spec_diffs[{i}]"
+        if not isinstance(d, dict):
+            out.append(f"{where}: not an object")
+            continue
+        _req(d, ["aspect", "current", "intended"], where, out)
+        if "assumed" in d and not isinstance(d["assumed"], str):
+            out.append(f"{where}: 'assumed' is the text of Agent 2's assumed item this aspect came from")
     return out
 
 
@@ -127,6 +135,37 @@ def validate_props(doc: Any, card_ids: set[str]) -> list[str]:
     return out
 
 
+# a TL;DR is one short sentence in plain words: what the statement proves (ADR-0001 rule 30)
+TLDR_FORBIDDEN = re.compile(r"[()\[\]{}<>`_|∀∃→↔⇒≤≥≠∧∨¬λ⦃⦄]")
+TLDR_MAX_WORDS = 25
+
+
+# "e.g.", "i.e.", "z.B.", "ca.", "Nr.", "bzw.": a short word with a dot does not end a sentence
+_ABBREV = re.compile(r"(?:\b[^\W\d_]{1,3}\.){1,3}$")
+
+
+def _sentence_breaks(t: str) -> int:
+    """Sentence ends inside the text (a final period does not count)."""
+    return sum(1 for m in re.finditer(r"[.!?](?=\s+\S)", t)
+               if not (m.group() == "." and _ABBREV.search(t[: m.end()])))
+
+
+def check_tldr(text: Any) -> list[str]:
+    t = " ".join(str(text or "").split())
+    if not t:
+        return ["missing: one short sentence in plain words saying what the statement proves"]
+    out = []
+    if len(t.split()) > TLDR_MAX_WORDS:
+        out.append(f"{len(t.split())} words; one short sentence, at most {TLDR_MAX_WORDS}")
+    if TLDR_FORBIDDEN.search(t):
+        out.append("no brackets, symbols or code names; plain words only")
+    if _sentence_breaks(t):
+        out.append("one sentence only")
+    if t.lower().startswith("tl;dr"):
+        out.append("give the sentence without the 'TL;DR' label")
+    return out
+
+
 def validate_statements(doc: Any) -> list[str]:
     out: list[str] = []
     if not isinstance(doc, list):
@@ -139,6 +178,8 @@ def validate_statements(doc: Any) -> list[str]:
         bt = s.get("back_translation", {}).get("verdict", "not_run") if isinstance(s.get("back_translation"), dict) else "not_run"
         if bt not in VERDICTS:
             out.append(f"{where}: back_translation.verdict must be one of {sorted(VERDICTS)}")
+        if bt == "match":
+            out += [f"{where}: back_translation.tldr: {p}" for p in check_tldr(s.get("back_translation", {}).get("tldr"))]
         proof = s.get("proof", {}).get("status", "not_run") if isinstance(s.get("proof"), dict) else "not_run"
         if proof not in PROOF_STATUS:
             out.append(f"{where}: proof.status must be one of {sorted(PROOF_STATUS)}")

@@ -8,7 +8,7 @@ into units (config + unit directories).
 selection.json:
     {"scope": ["src/"], "max_units": 5,
      "candidates": [{"name": "f", "file": "src/x.ts", "lines": "10-40", "decision": "selected",
-                     "kind": "entry", "reason": "…"},
+                     "kind": "entry", "section": "Booking", "reason": "…"},
                     {"name": "g", "file": "src/y.ts", "decision": "skipped", "reason": "…"}]}
 """
 from __future__ import annotations
@@ -133,7 +133,10 @@ def inventory(root: Path, cfg: dict, paths: list[str], outline, intent_paths: li
     return {"scope": [rel(root, p) or "." for p in scope], "files": [rel(root, f) for f in files], "candidates": candidates}
 
 
-def validate_selection(sel: object, root: Path, scope: list[str] | None) -> list[str]:
+def validate_selection(sel: object, root: Path, scope: list[str] | None, sections: dict[str, str] | None = None) -> list[str]:
+    """`sections`: the section lean-proof.toml already gives a unit (by unit name)."""
+    from .layout import SECTION_RE
+
     out: list[str] = []
     if not isinstance(sel, dict) or not isinstance(sel.get("candidates"), list):
         return ["selection.json must be an object with a 'candidates' list"]
@@ -151,6 +154,13 @@ def validate_selection(sel: object, root: Path, scope: list[str] | None) -> list
         if c.get("decision") == "selected":
             if c.get("kind", "entry") not in KINDS:
                 out.append(f"{where}: kind must be entry or helper")
+            sec = c.get("section")
+            if not (isinstance(sec, str) and SECTION_RE.fullmatch(sec)):
+                out.append(f"{where}: section must be one PascalCase word naming the domain area, e.g. Booking, "
+                           "Pricing, Billing (its Lean files go to Spec/<Section>/<Unit>/)")
+            elif sections and sections.get(str(c.get("name"))) not in (None, sec):
+                out.append(f"{where}: {c.get('name')} is in section {sections[str(c['name'])]} in "
+                           f"verification/lean-proof.toml; use that, or move it first (lp spec move)")
             if c.get("name") in seen:
                 out.append(f"{where}: {c.get('name')} selected twice (unit names must be unique)")
             seen.add(str(c.get("name")))
@@ -181,8 +191,9 @@ def append_units(root: Path, units: list[dict]) -> list[str]:
     added = []
     for u in units:
         if u["name"] in known:
-            continue
-        text = text.rstrip("\n") + f'\n\n[[units]]\nname = "{u["name"]}"\nfile = "{u["file"]}"\nkind = "{u.get("kind", "entry")}"\n'
+            continue  # its section, if new, is written by layout.set_config_section
+        text = (text.rstrip("\n") + f'\n\n[[units]]\nname = "{u["name"]}"\nfile = "{u["file"]}"\nkind = "{u.get("kind", "entry")}"\n'
+                + (f'section = "{u["section"]}"\n' if u.get("section") else ""))
         added.append(u["name"])
     path.write_text(text, encoding="utf-8")
     return added

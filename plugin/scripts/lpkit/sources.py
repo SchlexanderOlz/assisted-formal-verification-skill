@@ -35,6 +35,8 @@ NOT_INTENT_ROOT = re.compile(r"^(changelog|changes|history|license|licence|copyi
 SKIP_DIRS = {"node_modules", ".git", ".lean-proof", "verification", "dist", "build", "out", "coverage", "vendor",
              "test", "tests", "__tests__", ".next", ".turbo", "generated", "target", "__pycache__"}
 DATE = re.compile(r"\b(20\d\d-[01]\d-[0-3]\d)\b")
+# the owner's answers to earlier runs (`lp decision add`): always a source, given by the owner
+DECISIONS_REL = "verification/decisions"
 GIVEN_BY = ("owner", "scan", "config")
 
 
@@ -69,8 +71,13 @@ def _titles(files: list[Path], n: int = 5) -> list[str]:
 
 
 def scan(root: Path) -> list[dict]:
-    """Candidate sources of truth in the repository. The scan decides nothing."""
+    """Candidate sources of truth in the repository. The scan decides nothing, except that the
+    owner's own decisions from earlier runs are always used."""
     cands: list[dict] = []
+    decisions = _text_files(root / DECISIONS_REL) if (root / DECISIONS_REL).is_dir() else []
+    if decisions:
+        cands.append({"path": DECISIONS_REL, "kind": "owner decisions", "files": len(decisions),
+                      "newest": _newest(decisions), "titles": _titles(decisions), "use": "always, --given-by owner"})
     for f in sorted(root.iterdir()):
         if f.is_file() and f.suffix.lower() in TEXT_EXT and not NOT_INTENT_ROOT.match(f.name):
             cands.append({"path": f.name, "kind": "root file", "files": 1, "newest": _newest([f]), "titles": _titles([f])})

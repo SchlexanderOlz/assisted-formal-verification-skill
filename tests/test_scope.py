@@ -51,10 +51,27 @@ def test_scoped_run_selects_and_applies_units(repo):
         {"name": "overlaps", "file": "src/booking/slots.ts", "decision": "skipped", "reason": "callee of an entry function"},
     ]}
     (rdir / "selection.json").write_text(json.dumps(sel))
+    out = lp(repo, "units", "apply", ok=False)
+    assert out.returncode != 0 and "section must be one PascalCase word" in out.stderr  # every unit gets a section
+    sel["candidates"][0]["section"] = "Booking"
+    sel["candidates"][1]["section"] = "Pricing"
+    (rdir / "selection.json").write_text(json.dumps(sel))
     got = json.loads(lp(repo, "units", "apply").stdout)
     assert got["units"] == ["cancellationFee", "priceFor"]
-    assert (rdir / "units" / "priceFor" / "unit.json").is_file()
-    assert 'name = "cancellationFee"' in (repo / "verification" / "lean-proof.toml").read_text()
+    info = json.loads((rdir / "units" / "priceFor" / "unit.json").read_text())
+    assert info["section"] == "Pricing" and info["lean"] == {
+        "section": "Pricing", "spec": "Spec/Pricing/PriceFor", "namespace": "Spec.Pricing.PriceFor",
+        "bridge": "Bridge/Pricing/PriceFor", "bridge_namespace": "Bridge.Pricing.PriceFor"}
+    toml = (repo / "verification" / "lean-proof.toml").read_text()
+    assert 'name = "cancellationFee"' in toml and 'section = "Booking"' in toml and 'section = "Pricing"' in toml
+
+    # a later selection must keep the section lean-proof.toml records
+    sel["candidates"][0]["section"] = "Fees"
+    (rdir / "selection.json").write_text(json.dumps(sel))
+    out = lp(repo, "units", "apply", ok=False)
+    assert "is in section Booking in verification/lean-proof.toml" in out.stderr
+    sel["candidates"][0]["section"] = "Booking"
+    (rdir / "selection.json").write_text(json.dumps(sel))
 
     lp(repo, "assemble")
     lp(repo, "review")

@@ -53,13 +53,18 @@ def config_init(root: Path, units: list[str], host_language: str, test_command: 
     return path
 
 
-def _new_unit(rdir: Path, name: str, kind: str, file: str, through_step: int) -> None:
+def _new_unit(rdir: Path, name: str, kind: str, file: str, through_step: int, section: str | None = None) -> None:
+    from .layout import unit_paths
+
     udir = rdir / "units" / name
     udir.mkdir(parents=True)
     dump_json(udir / "unit.json", {
         "name": name,
         "kind": kind,
         "host_symbol": {"file": file, "name": name},
+        # the domain area whose folder holds the unit's Lean files (ADR-0001 rule 27); None until chosen
+        "section": section,
+        "lean": unit_paths(section, name) if section else None,
         "pure_core": None,
         "assumptions": [],
         "steps": {str(s): "pending" if s <= through_step else "not_run" for s in STEPS},
@@ -87,7 +92,7 @@ def init(root: Path, cfg: dict, units: list[str], through_step: int, scope: list
     rdir = state_dir(root) / "runs" / run_id
     (rdir / "units").mkdir(parents=True)
     for u in units:
-        _new_unit(rdir, u, known[u].get("kind", "entry"), known[u]["file"], through_step)
+        _new_unit(rdir, u, known[u].get("kind", "entry"), known[u]["file"], through_step, known[u].get("section"))
     review = "careful" if careful else "focused"
     dump_json(rdir / "config.json", {"caps": cfg["caps"], "through_step": through_step, "units": units, "scope": scope,
                                      "review": review, "intent": cfg["intent"], "project": cfg["project"]})
@@ -105,32 +110,48 @@ def units_apply(root: Path, rdir: Path) -> dict:
     """Step S: turn the selected candidates of <run>/selection.json into units."""
     from . import scope as scopelib
 
+    from .common import load_config
+    from .layout import set_config_section
+
     sel = load_json(rdir / "selection.json")
     conf = load_json(rdir / "config.json")
-    problems = scopelib.validate_selection(sel, root, conf.get("scope"))
+    configured = {u["name"]: u.get("section") for u in load_config(root).get("units", []) if isinstance(u, dict)}
+    problems = scopelib.validate_selection(sel, root, conf.get("scope"), {k: v for k, v in configured.items() if v})
     if problems:
         die("selection.json:\n  " + "\n  ".join(problems))
-    chosen = [{"name": c["name"], "file": c["file"], "kind": c.get("kind", "entry")} for c in sel["candidates"] if c["decision"] == "selected"]
+    chosen = [{"name": c["name"], "file": c["file"], "kind": c.get("kind", "entry"), "section": c["section"]}
+              for c in sel["candidates"] if c["decision"] == "selected"]
     added = scopelib.append_units(root, chosen)
+    for u in chosen:
+        if u["name"] in configured and not configured[u["name"]]:
+            set_config_section(root, u["name"], u["section"])
     created = []
     for u in chosen:
         if not (rdir / "units" / u["name"]).is_dir():
-            _new_unit(rdir, u["name"], u["kind"], u["file"], conf["through_step"])
+            _new_unit(rdir, u["name"], u["kind"], u["file"], conf["through_step"], u["section"])
             created.append(u["name"])
     conf["units"] = list(dict.fromkeys(list(conf.get("units") or []) + [u["name"] for u in chosen]))
     dump_json(rdir / "config.json", conf)
     with (rdir / "log.md").open("a", encoding="utf-8") as fh:
-        fh.write(f"- step S: selected {', '.join(u['name'] for u in chosen)}; "
+        fh.write(f"- step S: selected {', '.join(u['name'] + ' (' + u['section'] + ')' for u in chosen)}; "
                  f"{sum(1 for c in sel['candidates'] if c['decision'] == 'skipped')} candidates skipped (selection.json)\n")
     return {"units": conf["units"], "added_to_config": added, "unit_dirs_created": created}
 
 
 def unit_set(rdir: Path, unit: str, *, kind: str | None, pure_core: str | None, lines: str | None, step0: str | None,
-             step: list[str], assumption: list[str], switch_over: str | None, port: str | None) -> dict:
+             step: list[str], assumption: list[str], switch_over: str | None, port: str | None,
+             section: str | None = None, root: Path | None = None) -> dict:
     udir = rdir / "units" / unit
     info = load_json(udir / "unit.json")
     if kind:
         info["kind"] = kind
+    if section:
+        from .layout import check_section, set_config_section, unit_paths
+
+        info["section"] = check_section(section)
+        info["lean"] = unit_paths(section, unit)
+        if root is not None:
+            set_config_section(root, unit, section)
     if pure_core:
         file, _, name = pure_core.partition(":")
         if not name:

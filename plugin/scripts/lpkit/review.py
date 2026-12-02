@@ -4,16 +4,23 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from . import nextsteps as nextlib
 from .common import load_json
 from .metrics import is_kept, review_groups
 
 SECTIONS = [
     ("bug", "bug! — the code contradicts the intended behaviour", "Each has a concrete counterexample. The frozen statement describes the intended behaviour and is proven after the fix (the Rust port implements it)."),
+    ("question", "Open questions — choices no source makes", "The code does one thing, an independent reading of your sources assumed another, and no source decides. The proofs keep what the code does until you answer: keep, or change: <what it should do>."),
     ("unknown", "Unknown — can't be tested or decided", "Either a rule from the sources that can't be checked against this function (decide whether it holds elsewhere or should be added), or a rule Agent 2 inferred without a source that the code doesn't follow (the counterexample shows the difference; decide whether it should hold)."),
     ("only_current", "Current behaviour, not confirmed as intended", "The code does this, but no source says it should. It is proven as-is; confirm it or ask for a change."),
     ("gap", "Gaps — one side says more than the other", "The weaker statement is proven; decide whether the stronger one is what you want."),
     ("unwanted", "Dropped as unwanted", "Agent 2 inferred these, but they contradict a recorded decision or rule (source and date given). Nothing to do unless the decision changed."),
 ]
+
+
+def _key(o: dict) -> str:
+    """The review section of an outcome: an open question is asked as one, whatever its outcome."""
+    return "question" if o.get("question") else o["outcome"]
 
 
 def _fmt(v: object) -> str:
@@ -101,9 +108,11 @@ def proven_section(units: list[dict], through_step: object) -> list[str]:
         out.append("")
         for s in stmts:
             bt = (s.get("back_translation") or {}).get("text") or s.get("summary") or "(no back-translation recorded)"
+            tldr = (s.get("back_translation") or {}).get("tldr")
             status = _status(s)
             line = (f"- {'**Full spec:** ' if s.get('kind') == 'full_functional' else ''}{' '.join(str(bt).split())}  \n"
-                    f"  Proof: *{status}*. Content: {_basis(s, outcomes)}. `{str(s.get('name', '')).split('.')[-1]}`")
+                    + (f"  **TL;DR:** {' '.join(str(tldr).split())}  \n" if tldr else "")
+                    + f"  Proof: *{status}*. Content: {_basis(s, outcomes)}. `{str(s.get('name', '')).split('.')[-1]}`")
             if s.get("not_covered"):
                 line += f"  \n  Not covered: {'; '.join(s['not_covered'])}"
             out.append(line)
@@ -150,6 +159,7 @@ def render(rdir: Path) -> str:
          "behaviours are kept as the code does them and listed at the end of the decisions; run with `--careful` to confirm each one)."),
         "",
     ]
+    out += nextlib.render(nextlib.compute(run, rdir))
     out += proven_section(units, run.get("through_step"))
     summary = rdir / "summary.md"
     if summary.is_file():  # written by the main agent: plain words, what to do, what was not run
@@ -170,15 +180,16 @@ def render(rdir: Path) -> str:
     out += sources_section(run.get("sources"))
     out += ["## Needs your decision", ""]
     for key, title, explain in SECTIONS:
-        rows = [(u, g) for u in units for g in review_groups(u.get("outcomes", [])) if g[0]["outcome"] == key]
-        if not rows and key not in ("bug", "unknown") and run.get("review") != "careful":
+        rows = [(u, g) for u in units for g in review_groups(u.get("outcomes", [])) if _key(g[0]) == key]
+        if not rows and key not in ("bug", "question", "unknown") and run.get("review") != "careful":
             continue  # focused mode: these are listed under "Kept as the code does it"
         out += [f"### {title} ({len(rows)})", "", explain, ""]
         for u, group in rows:
             o = group[0]
             idx = _card_index(u)
             cards = [idx[c] for x in group for c in x.get("cards", []) if c in idx]
-            line = f"- **{u['name']}** — {o['summary']}"
+            line = (f"- **{u['name']}** `{o['id']}` — "
+                    + (nextlib.question_text(o) if o.get("question") else o["summary"]))
             for other in group[1:]:
                 line += f"  \n  Same counterexample, also breaks: {other['summary']}"
             src = _sources(cards)
@@ -265,6 +276,8 @@ def render(rdir: Path) -> str:
             out.append(f"#### `{s['name']}` ({s.get('kind')}) — proof: {_status(s)}")
             if bt.get("text"):
                 out.append(f"{bt['text']}")
+            if bt.get("tldr"):
+                out += ["", f"**TL;DR:** {' '.join(str(bt['tldr']).split())}", ""]
             for ex in bt.get("examples", []) or []:
                 out.append(f"  - Example: {_fmt(ex)}")
             if s.get("assumes"):
