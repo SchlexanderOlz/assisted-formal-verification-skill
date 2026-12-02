@@ -2,9 +2,19 @@
   "booking-core": {
     "quick": {
       "score": 100.0,
-      "run": "eval/history/20261202-114143-booking-core-quick.json",
-      "commit": "51b84df",
-      "note": "iteration 1: bug! needs a source, one rule per card"
+      "components": {
+        "findings": 1.0,
+        "precision": 1.0,
+        "spec": 1.0,
+        "integrity": 1.0
+      },
+      "stability": 1.0,
+      "harness_hash": "85fc8ab3896c2080",
+      "cost_usd": 5.58,
+      "runs": 2,
+      "run": "eval/history/20261202-135502-booking-core-quick-x2.json",
+      "commit": "c00fc18",
+      "note": "iteration 4 + review mode focused (default): 100 x2, stability 1.0, review load median 7"
     }
   }
 }
