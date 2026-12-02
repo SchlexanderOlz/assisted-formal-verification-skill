@@ -47,11 +47,11 @@ def is_test(relpath: str) -> bool:
     return bool(re.search(r"(^|/)(test|tests|__tests__)/", relpath) or re.search(r"\.(test|spec)\.[cm]?[jt]sx?$", relpath))
 
 
-def _copy(root: Path, relpath: str, dest: Path) -> str | None:
+def _copy(root: Path, relpath: str, dest: Path, suffix: str = "") -> str | None:
     src = root / relpath
     if not src.is_file():
         return None
-    out = dest / relpath
+    out = dest / (relpath + suffix)
     out.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(src, out)
     return str(out)
@@ -118,7 +118,8 @@ def build(root: Path, cfg: dict, rdir: Path, unit: str, role: str, scout_file: P
                 written.append(p)
         for t in scout.get("tests", []):
             f = t.get("file")
-            if f and not is_intent(f, sources) and (p := _copy(root, f, dest / "tests")):
+            # copied with a .txt suffix so the host's test runner never picks the copy up
+            if f and not is_intent(f, sources) and (p := _copy(root, f, dest / "tests", suffix=".txt")):
                 written.append(p)
     else:
         dump_json(dest / "unit.json", {"name": unit, "kind": info.get("kind"), "entry_function": {"name": host.get("name"), "file": host.get("file")}, "pure_core": {"name": pure.get("name"), "file": pure.get("file")}})

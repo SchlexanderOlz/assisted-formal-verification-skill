@@ -49,9 +49,11 @@ def render(rdir: Path) -> str:
         f"Outcomes: " + (", ".join(f"{k} {v}" for k, v in counts.items()) or "none") + ".",
         f"Items that need you: **{owner_total}**. Open items: {m.get('open_items', 0)}. `sorry` in checked proofs: {m.get('sorry_count', 0)}.",
         "",
-        "## Needs your decision",
-        "",
     ]
+    summary = rdir / "summary.md"
+    if summary.is_file():  # written by the main agent: plain words, what to do, what was not run
+        out += [summary.read_text(encoding="utf-8").strip(), ""]
+    out += ["## Needs your decision", ""]
     for key, title, explain in SECTIONS:
         rows = [(u, o) for u in units for o in u.get("outcomes", []) if o["outcome"] == key]
         out += [f"### {title} ({len(rows)})", "", explain, ""]

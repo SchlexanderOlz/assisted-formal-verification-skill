@@ -18,11 +18,14 @@ inputs. Formatting of output text stays outside (in the loader) unless formattin
 4. Run the host's test command. Everything must stay green; do not touch existing tests.
 5. **Seeded comparison** (spec step 0 check). Keep the original implementation for comparison:
    `git show HEAD:<file> > .lean-proof/runs/<run>/units/<unit>/original.ts` (fix relative
-   imports). Write a temporary vitest file that generates ≥ 500 inputs with fast-check
-   (`fc.assert(property, { seed, numRuns: 500 })`), with boundary values first, and checks that
-   original(input) deep-equals new(input), where the repository is an in-memory test double
-   seeded with the generated data. Delete the temporary test file afterwards; keep the
-   numbers.
+   imports). Write the comparison as `.lean-proof/runs/<run>/units/<unit>/step0.lp-test.ts`
+   (the `.lp-test.ts` name keeps it out of the host's own test suite) with a vitest config next
+   to it whose `test.include` is only that file, and run it with
+   `npx vitest run --config .lean-proof/runs/<run>/units/<unit>/vitest.lp.config.ts`.
+   It generates ≥ 500 inputs with fast-check (`fc.assert(property, { seed, numRuns: 500 })`),
+   boundary values first, and checks that original(input) deep-equals new(input), with the
+   repository as an in-memory test double seeded with the generated data. Nothing needs to be
+   deleted afterwards: run directories are gitignored.
 6. Record it:
    `lp unit set <unit> --pure-core <file>:<name> --lines <a-b> --step0 '{"extracted": true, "inputs": 500, "identical": true, "seed": 42, "details": "…"}' --step 0=done`
 

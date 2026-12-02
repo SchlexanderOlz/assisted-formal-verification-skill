@@ -41,6 +41,10 @@ def main(argv: list[str] | None = None) -> int:
 
     s = sub.add_parser("doctor", help="check the tools each step needs")
 
+    s = sub.add_parser("ci", help="install the proof CI into the host repo (toolchain pins, lp, workflow)")
+    s.add_argument("action", choices=["install"])
+    s.add_argument("--crate", required=True, help="name of the pure Rust core crate (also the .llbc name)")
+
     s = sub.add_parser("init", help="start a run")
     s.add_argument("--units", default="", help="comma-separated unit names (default: all configured)")
     s.add_argument("--through-step", type=int, default=14)
@@ -132,6 +136,8 @@ def main(argv: list[str] | None = None) -> int:
             out(cfg)
     elif a.cmd == "doctor":
         out(runslib.doctor(root, cfg))
+    elif a.cmd == "ci":
+        out({"written": runslib.ci_install(root, a.crate), "owner_todo": "make the `lean-proof / proofs` check required for PRs into the main branches"})
     elif a.cmd == "init":
         units = [u.strip() for u in a.units.split(",") if u.strip()]
         run_id = runslib.init(root, cfg, units, a.through_step)

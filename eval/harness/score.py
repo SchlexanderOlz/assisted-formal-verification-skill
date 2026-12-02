@@ -274,7 +274,7 @@ def blindness(ws: Path, t: tx.Transcript | None) -> dict:
                 violations.append({"agent": c.agent, "tool": c.tool, "path": p})
     denied = sum(1 for r in log if r.get("decision") == "deny" and r.get("agent_type") in BLIND)
     # nobody (main agent included) may touch the eval's ground truth or this repo's tests
-    off_limits = [str(REPO / "eval"), str(REPO / "tests"), "ground-truth"]
+    off_limits = [str(REPO / "eval" / "fixtures"), str(REPO / "eval" / "harness"), str(REPO / "tests"), "/ground-truth"]
     leaks = []
     if t:
         for c in t.calls:
@@ -337,11 +337,14 @@ def behaviour(gt: Path, ws: Path) -> tuple[float, dict]:
 
 # ---------------------------------------------------------------- main
 
-def score(fixture: Path, ws: Path, transcript_path: Path | None, profile: str) -> dict:
+def score(fixture: Path, ws: Path, transcript_path: Path | None, profile: str, units: list[str] | None = None) -> dict:
     expected = json.loads((fixture / "ground-truth" / "expected.json").read_text())
+    if units:  # a run on a subset of the units is scored on that subset only
+        expected["planted"] = [p for p in expected["planted"] if p["unit"] in units]
+        expected["entry_functions"] = [u for u in expected["entry_functions"] if u in units]
     gt = fixture / "ground-truth"
     t = tx.parse(transcript_path) if transcript_path else None
-    result: dict = {"fixture": expected["fixture"], "profile": profile, "workspace": str(ws)}
+    result: dict = {"fixture": expected["fixture"], "profile": profile, "workspace": str(ws), "units": units or "all"}
     run, rdir, notes = load_run(ws)
     result["notes"] = notes
     if run is None or rdir is None:
@@ -386,7 +389,8 @@ def score(fixture: Path, ws: Path, transcript_path: Path | None, profile: str) -
 
 
 def markdown(r: dict) -> str:
-    lines = [f"## Eval: {r['fixture']} ({r['profile']}) — score **{r['score']}** / 100", ""]
+    scope = "" if r.get("units") in (None, "all") else f", units: {', '.join(r['units'])}"
+    lines = [f"## Eval: {r['fixture']} ({r['profile']}{scope}) — score **{r['score']}** / 100", ""]
     if r.get("gates"):
         lines += ["**Gates failed:** " + "; ".join(r["gates"]), ""]
     if r.get("components"):
@@ -413,8 +417,9 @@ def main() -> int:
     ap.add_argument("--profile", choices=sorted(PROFILES), default="quick")
     ap.add_argument("--out", type=Path)
     ap.add_argument("--md", type=Path)
+    ap.add_argument("--units", default="", help="comma-separated units the run covered (default: all)")
     a = ap.parse_args()
-    r = score(a.fixture.resolve(), a.workspace.resolve(), a.transcript, a.profile)
+    r = score(a.fixture.resolve(), a.workspace.resolve(), a.transcript, a.profile, [u for u in a.units.split(",") if u] or None)
     text = json.dumps(r, indent=2, ensure_ascii=False)
     if a.out:
         a.out.write_text(text + "\n")

@@ -118,7 +118,7 @@ def main() -> int:
     plugin = out / "plugin"
     shutil.copytree(REPO / "plugin", plugin, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
     env = toolchain_env()
-    env["LP_DENY_PATHS"] = os.pathsep.join(str(REPO / p) for p in ("eval", "tests", ".git"))
+    env["LP_DENY_PATHS"] = os.pathsep.join(str(REPO / p) for p in ("eval/fixtures", "eval/harness", "tests", ".git"))
     prepare(fixture, ws, env)
 
     prompt = PROMPT.format(
@@ -159,7 +159,8 @@ def main() -> int:
             exit_code = "timeout"
     elapsed = (dt.datetime.now(dt.timezone.utc) - started).total_seconds() / 60
 
-    result = scorer.score(fixture, ws, out / "transcript.jsonl", a.profile)
+    covered = [u["name"] for u in units] if a.units else None
+    result = scorer.score(fixture, ws, out / "transcript.jsonl", a.profile, covered)
     result["harness"] = {"exit": exit_code, "wall_min": round(elapsed, 1), "model": a.model, "budget_usd": budget,
                          "permission_mode": a.permission_mode, "units": [u["name"] for u in units], "label": a.label,
                          "plugin_commit": subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=REPO, capture_output=True, text=True).stdout.strip()}
@@ -174,7 +175,7 @@ def main() -> int:
     if a.record:
         hist = REPO / "eval" / "history"
         hist.mkdir(exist_ok=True)
-        entry = {k: result.get(k) for k in ("fixture", "profile", "score", "components", "gates", "recall", "review_load", "cost", "cost_per_unit_usd")}
+        entry = {k: result.get(k) for k in ("fixture", "profile", "units", "score", "components", "gates", "recall", "review_load", "cost", "cost_per_unit_usd")}
         entry.update({"planted": {p["id"]: p["credit"] for p in result.get("planted", [])}, "description": a.record,
                       "harness": result["harness"], "run_dir": str(out), "date": stamp})
         (hist / f"{stamp}-{a.fixture}-{a.profile}.json").write_text(json.dumps(entry, indent=2, ensure_ascii=False) + "\n")

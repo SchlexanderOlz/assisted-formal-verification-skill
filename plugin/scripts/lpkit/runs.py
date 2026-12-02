@@ -132,6 +132,28 @@ def open_item_add(rdir: Path, unit: str, statement: str, attempts: int, reason: 
     return item
 
 
+def ci_install(root: Path, crate: str) -> list[str]:
+    """Vendor the pinned toolchain installer and lp into the host repo and add the proof workflow."""
+    plugin = Path(__file__).resolve().parents[2]
+    written = []
+    tc_src = plugin / "toolchain"
+    if not tc_src.is_dir():
+        die(f"toolchain directory missing in the plugin: {tc_src}")
+    tc_dst = root / "verification" / "toolchain"
+    shutil.copytree(tc_src, tc_dst, dirs_exist_ok=True)
+    written.append(rel(root, tc_dst))
+    tools = root / "verification" / "tools" / "lean-proof"
+    if tools.exists():
+        shutil.rmtree(tools)
+    shutil.copytree(plugin / "scripts", tools, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+    written.append(rel(root, tools))
+    wf = root / ".github" / "workflows" / "lean-proof.yml"
+    wf.parent.mkdir(parents=True, exist_ok=True)
+    wf.write_text((plugin / "skills" / "verify" / "templates" / "lean-proof-ci.yml").read_text().replace("__CRATE__", crate), encoding="utf-8")
+    written.append(rel(root, wf))
+    return written
+
+
 def doctor(root: Path, cfg: dict) -> dict:
     def ver(cmd: list[str]) -> str | None:
         exe = shutil.which(cmd[0])

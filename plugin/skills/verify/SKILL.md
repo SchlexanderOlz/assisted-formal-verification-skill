@@ -166,9 +166,12 @@ difference for the owner. Never change Rust to match a host bug.
 open items). Host body → call into the core via the facade module; the existing host tests run
 unchanged and must pass; then delete the old body. Record with `lp unit set … --switch-over`.
 
-**14. Review + PR text.** `lp assemble --run <run>` (builds `run.json`, computes metrics), then
-`lp review --run <run>` (renders `review.md`, see `references/review.md`). Add the
-plain-language summaries it asks for, re-render, and finish with `lp validate --run <run>`.
+**14. Review + PR text.** Write `<run dir>/summary.md` (see `references/review.md`: the findings
+in plain words, what the owner must confirm or decide, what changed in the host repo, what
+was not run and why). Then `lp assemble --run <run>` (builds `run.json`, computes metrics),
+`lp review --run <run>` (renders `review.md` with your summary on top) and `lp validate --run <run>`.
+If the port exists, `lp ci install --crate <crate>` adds the proof workflow to the host repo
+(spec §9: the owner makes it a required check).
 `lp spec lock`. Your final chat message: the path of `review.md`, a 5-line summary
 (outcome counts, bugs, open items, what needs the owner) — nothing else.
 

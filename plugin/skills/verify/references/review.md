@@ -1,7 +1,12 @@
 # Step 14: review document and PR text
 
-`lp assemble` + `lp review` render `review.md` from the run files. Your job is to make the inputs
-good enough that the rendered document needs no explanation:
+`lp assemble` + `lp review` render `review.md` from the run files. Put your own text into
+`<run dir>/summary.md`; `lp review` places it right below the header, so re-rendering never loses
+it. A good summary has, in plain words: each finding with one concrete example, what the
+owner must confirm or decide, what was changed in the host repo (files, branch), and what was
+not run and why. Never edit `review.md` by hand.
+
+Your job is also to make the inputs good enough that the rendered document needs no explanation:
 
 - **Summaries** come from the cards' `when`/`then`. If a card is too technical for the owner,
   fix its wording in the card file (not its meaning) and rerun `lp classify`.

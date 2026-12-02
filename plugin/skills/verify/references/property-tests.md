@@ -48,5 +48,10 @@ property, fast-check prints the shrunk counterexample: record it in `props.json`
 original entry function) and confirm it reproduces on the original code before recording.
 Then `lp classify --unit <unit>`.
 
+Bug! properties fail on purpose until the fix lands. Keep the host suite green by writing
+them as `it.fails('<card id>: … (bug!, fixed by the port)', …)`; step 13 flips them to `it`
+after the switch-over, when they must pass. Temporary helper tests (replays, dumps) go into
+the run directory as `*.lp-test.ts` with their own vitest config (see `step0-extract.md`).
+
 A failing **current** card means Agent 1 described the code wrong: fix nothing in the code;
 tell Agent 1 nothing; drop or correct that card yourself (note it in `log.md`) and rerun.
