@@ -353,6 +353,8 @@ def stamp(root: Path, cfg: dict, statement: str, text: str) -> str:
     path = root / target.file
     lines = path.read_text(encoding="utf-8").splitlines()
     body = text.strip().replace("-/", "- /")
+    # "Not covered" always stands apart, so the limit of the guarantee can't be read past
+    body = re.sub(r"\s*\b(Not covered:)", r"\n\n\1", body, flags=re.I).strip()
     doc = ["/--", *wrap_doc(body), "", f"spec-hash: {h[:12]}", "-/"]
     start = target.doc_start if target.doc_start is not None else target.start
     new = lines[:start] + doc + lines[target.start :]

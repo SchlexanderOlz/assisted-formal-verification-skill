@@ -189,3 +189,13 @@ def test_stamped_doc_comments_wrap_at_100_columns():
     nc = next(i for i, x in enumerate(lines) if x.startswith("Not covered: "))
     assert lines[nc + 1].startswith(" " * len("Not covered: ")) and lines[-1] == "- short"
     assert " ".join(" ".join(lines).split()) == " ".join((long + " Not covered: " + "parsing, " * 15 + "the rest. - short").split())
+
+
+
+def test_stamp_puts_not_covered_on_its_own_line(project):
+    root, cfg = project
+    spec.unlock(root, "r1", "initial run")
+    spec.freeze(root, cfg)
+    spec.stamp(root, cfg, "Spec.Fees.fee_full_spec", "Valid inputs: fee = 0. Not covered: date parsing.")
+    text = (root / "verification/lean/Spec/Fees/Statements.lean").read_text()
+    assert "/--\nValid inputs: fee = 0.\n\nNot covered: date parsing.\n\nspec-hash:" in text
