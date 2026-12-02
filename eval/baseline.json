@@ -1,10 +1,10 @@
 {
   "booking-core": {
     "quick": {
-      "score": 94.8,
-      "run": "eval/history/20261202-112139-booking-core-quick.json",
-      "commit": "a456b81",
-      "note": "baseline 1: skill v0.1, all units"
+      "score": 100.0,
+      "run": "eval/history/20261202-114143-booking-core-quick.json",
+      "commit": "51b84df",
+      "note": "iteration 1: bug! needs a source, one rule per card"
     }
   }
 }
