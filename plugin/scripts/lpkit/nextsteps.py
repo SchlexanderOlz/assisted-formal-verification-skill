@@ -226,13 +226,15 @@ def decision_add(root: Path, rdir: Path | None, unit: str, outcome: str, answer:
     topic = q.get("aspect") or (o or {}).get("summary") or text or outcome
     title = " ".join((title or f"{unit}: {_one_line(topic, 80)}").split())
     today = _dt.date.today().isoformat()
+    lead = f"For {q['aspect']}, " if q.get("aspect") else ""
     if answer == "keep":
         rule = q.get("current") or (o or {}).get("summary") or text
-        body = f"Keep what the code does: {_one_line(rule, 600)}"
+        body = f"{lead}keep what the code does: {_one_line(rule, 600)}"
         if text.strip() and text.strip() != rule:
             body += f"\n\n{text.strip()}"
     else:
-        body = f"Change it: {text.strip()}"
+        body = f"{lead}change it: {text.strip()}"
+    body = body[:1].upper() + body[1:]
     context = []
     if o is not None:
         context = ["", "## The question", "", question_text(o)]

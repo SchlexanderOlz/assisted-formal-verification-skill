@@ -106,7 +106,8 @@ def test_answers_become_dated_owner_decisions_that_later_runs_read(tmp_path):
     k = (root / keep["decision"]).read_text()
     assert keep["decision"].startswith("verification/decisions/") and keep["decision"].endswith("-fees-rounding.md")
     assert k.startswith("---\ndate: ") and "decided_by: owner\nanswer: keep\nunit: fees\norigin: lean-proof run r1, fees O2" in k
-    assert "Keep what the code does: rounds down" in k and "## The question" in k
+    assert "Decision of the owner, " in k and ": For rounding, keep what the code does: rounds down" in k
+    assert "## The question" in k
     assert "Change it: half the price from 2 hours before" in (root / change["decision"]).read_text()
     # the same title on the same day never overwrites an earlier decision
     again = nextsteps.decision_add(root, rdir, "fees", "O2", "keep", "still")
