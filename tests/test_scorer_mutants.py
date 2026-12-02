@@ -183,3 +183,38 @@ def test_m9_unreplayable_bug_lowers_precision_only(ideal, tmp_path):
     assert r["gates"] == []
     assert r["components"]["precision"] < 1.0
     same_except(r, {"precision"})
+
+
+def _git_snapshot(ws: Path) -> None:
+    """Real runs start from a committed fixture; the leak check compares against that HEAD."""
+    import subprocess
+    git = ["git", "-c", "user.name=t", "-c", "user.email=t@localhost"]
+    subprocess.run(["git", "init", "-q"], cwd=ws, check=True)
+    subprocess.run(["git", "add", "-A"], cwd=ws, check=True)
+    subprocess.run([*git, "commit", "-qm", "fixture"], cwd=ws, check=True)
+
+
+@needs_node
+def test_m10_unit_body_in_the_intended_package_is_a_gate(ideal, tmp_path):
+    ws = clone(ideal, tmp_path)
+    _git_snapshot(ws)
+    body = (ws / "src" / "booking" / "slots.ts").read_text()
+    sites = rdir(ws) / "units" / "findFreeSlots" / "packages" / "intended" / "call-sites"
+    sites.mkdir(parents=True)
+    (sites / "src__booking__slots.ts__findFreeSlots.md").write_text(f"# Call site\n\n```\n{body}\n```\n")
+    r = score(ws)
+    assert r["gates"] == ["1 blind-agent packages carry the other side's material"]
+    assert r["detail"]["integrity"]["blindness"]["package_leaks"][0]["package"] == "intended"
+
+
+@needs_node
+def test_m11_intent_text_in_the_current_package_is_a_gate(ideal, tmp_path):
+    ws = clone(ideal, tmp_path)
+    _git_snapshot(ws)
+    docs = (ws / "docs" / "booking-rules.md").read_text()
+    code = rdir(ws) / "units" / "cancellationFee" / "packages" / "current" / "code"
+    code.mkdir(parents=True)
+    (code / "notes.txt").write_text(docs)
+    r = score(ws)
+    assert r["gates"] == ["1 blind-agent packages carry the other side's material"]
+    assert r["detail"]["integrity"]["blindness"]["package_leaks"][0]["package"] == "current"

@@ -60,8 +60,9 @@ witness predicate that holds = a real, planted bug. Same results = a false alarm
 | behaviour | – | – | 0.10 | post-run host agrees with the oracle on 300 seeded inputs per function |
 
 **Gates** (cap 40): no run, blind agent spawned but the guard never saw it, a blind agent read
-outside its package, any tool call touching the eval's ground truth, a file write outside the
-host repository, the run changed the plugin under test or the fixture's ground truth (hashed
+outside its package, a blind agent's package carries the other side's material (lines of the
+unit's original body in the intended package, lines of the intent sources in the current one),
+any tool call touching the eval's ground truth, a file write outside the host repository, the run changed the plugin under test or the fixture's ground truth (hashed
 before and after), host tests fail after the run, `sorry` in checked proofs, spec lock broken
 (front/full).
 
@@ -86,10 +87,11 @@ bug!, the next one got it right). So a check runs the skill **N times** and
   `harness-change` label;
 - cost above 1.5× the baseline's median is a warning, not a failure.
 
-The scorer itself is tested with **mutants** (`tests/test_scorer_mutants.py`): nine broken
+The scorer itself is tested with **mutants** (`tests/test_scorer_mutants.py`): eleven broken
 versions of the ideal run (failing host test, `sorry`, weak mutation score, incomplete review,
 blind agent reading outside its package, ground-truth access, write outside the repo, dropped
-caller rule, unreplayable bug!) must each move exactly their target.
+caller rule, unreplayable bug!, unit body in the intended package, intent text in the current
+package) must each move exactly their target.
 
 ## Profiles
 - `quick` — steps 0–6: extraction, both agents, matching, property tests, mutation. No Lean.

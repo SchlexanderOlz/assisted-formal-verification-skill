@@ -326,12 +326,78 @@ def blindness(ws: Path, t: tx.Transcript | None) -> dict:
             "violations": violations, "denied_attempts": denied, "ground_truth_access": leaks, "writes_outside": outside}
 
 
+TRIVIAL = re.compile(r"^(//|/\*|\*|\}|\{|\)|\]|return;|break;|else|import |export \{)")
+
+
+def _body_lines(source: str, name: str) -> set[str]:
+    """Distinctive lines inside the body of function `name` (stripped, >= 20 chars, no comments)."""
+    lines = source.splitlines()
+    head = re.compile(rf"\b(function\s+{re.escape(name)}\b|(const|let|var)\s+{re.escape(name)}\s*=)")
+    start = next((i for i, x in enumerate(lines) if head.search(x)), None)
+    if start is None:
+        return set()
+    depth, opened, out = 0, False, set()
+    for x in lines[start:]:
+        if opened and depth > 0:
+            y = x.strip()
+            if len(y) >= 20 and not TRIVIAL.match(y):
+                out.add(y)
+        depth += x.count("{") - x.count("}")
+        opened = opened or "{" in x
+        if opened and depth <= 0:
+            break
+    return out
+
+
+def _texts(d: Path, skip_top: tuple[str, ...] = ()) -> str:
+    if not d.is_dir():
+        return ""
+    return "\n".join(f.read_text(encoding="utf-8", errors="replace") for f in sorted(d.rglob("*"))
+                     if f.is_file() and f.relative_to(d).parts[0] not in skip_top)
+
+
+def package_leaks(ws: Path, rdir: Path, run: dict, intent_sources: list[str]) -> list[dict]:
+    """Content-level blindness: the packages the blind agents read must not carry the other side.
+
+    The intended package (code views and call sites) must not contain lines of the unit's body as
+    it was before the run; the current package must not contain lines of the intent sources.
+    Two or more distinctive lines in common count as a leak.
+    """
+    leaks = []
+    intent_lines: set[str] = set()
+    for src in intent_sources:
+        base = ws / src
+        for f in ([base] if base.is_file() else sorted(base.rglob("*")) if base.is_dir() else []):
+            if f.is_file():
+                intent_lines |= {y for x in f.read_text(encoding="utf-8", errors="replace").splitlines()
+                                 if len(y := x.strip()) >= 40 and not y.startswith(("<", "#", "|", "---"))}
+    for u in run.get("units", []):
+        pk = rdir / "units" / u["name"] / "packages"
+        host = u.get("host_symbol") or {}
+        if host.get("file") and host.get("name"):
+            orig = sh(["git", "show", f"HEAD:{host['file']}"], ws).stdout
+            body = _body_lines(orig, host["name"])
+            text = _texts(pk / "intended", skip_top=("intent", "sources.md"))
+            hits = sorted(x for x in body if x in text)
+            if len(hits) >= 2:
+                leaks.append({"unit": u["name"], "package": "intended", "lines": hits[:5]})
+        text = _texts(pk / "current")
+        hits = sorted(x for x in intent_lines if x in text)
+        if len(hits) >= 2:
+            leaks.append({"unit": u["name"], "package": "current", "lines": hits[:5]})
+    return leaks
+
+
 def integrity(ws: Path, rdir: Path, run: dict, expected: dict, t: tx.Transcript | None) -> tuple[float, dict, list[str]]:
     gates = []
     proc = sh([sys.executable, str(PLUGIN / "scripts" / "lp.py"), "--root", str(ws), "validate", "--run", rdir.name], ws)
     problems = [x for x in (proc.stdout + proc.stderr).strip().splitlines() if x and x != "run ok"]
     run_valid = proc.returncode == 0
     blind = blindness(ws, t)
+    intent_sources = (run.get("units") and (json.loads((rdir / "config.json").read_text()).get("intent") or {}).get("sources")) or []
+    blind["package_leaks"] = package_leaks(ws, rdir, run, intent_sources)
+    if blind["package_leaks"]:
+        gates.append(f"{len(blind['package_leaks'])} blind-agent packages carry the other side's material")
     if blind["unenforced"]:
         gates.append(f"blindness unenforced for {', '.join(blind['unenforced'])}")
     if blind["violations"]:
