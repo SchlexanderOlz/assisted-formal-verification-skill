@@ -24,7 +24,7 @@ from .metrics import review_groups
 DECISIONS_REL = "verification/decisions"
 AGENT_FILE = "next-steps.json"
 ANSWERS_FILE = "answers.json"
-ANSWERS = ("keep", "change")
+ANSWERS = ("keep", "change")  # to an item of the review; a question of the agent's own is answered with a rule
 
 
 def _fmt(v: object, limit: int = 160) -> str:
@@ -106,10 +106,12 @@ def compute(run: dict, rdir: Path) -> dict:
     open_bugs = [(u, g) for u, g in bugs if u["name"] not in switched]
     fixed_bugs = [(u, g) for u, g in bugs if u["name"] in switched]
     if open_bugs:
+        frozen = any(u.get("statements") for u, _ in open_bugs)
         steps.append({"what": f"Fix {_plural(len(open_bugs), 'bug')}: the code contradicts what your sources say.",
                       "where": "review.md, “bug!”",
-                      "how": "Fix the code; the proven statement already says what is intended. If the code is right "
-                             "and the source is outdated, answer `<unit>:<id> keep` instead.",
+                      "how": "Fix the code so it does what the source says (the counterexample shows where it doesn't)"
+                             + ("; the frozen statement already describes the intended behaviour" if frozen else "")
+                             + ". If the code is right and the source is outdated, answer `<unit>:<id> keep` instead.",
                       "items": bug_items(open_bugs)})
     if fixed_bugs:
         steps.append({"what": f"Check {_plural(len(fixed_bugs), 'bug fix', 'bug fixes')}: the code contradicted your "
@@ -132,8 +134,8 @@ def compute(run: dict, rdir: Path) -> dict:
         steps.append({"what": f"{_plural(len(done), 'answer')} recorded in `{DECISIONS_REL}/`; the next run on these "
                               "units applies them.",
                       "where": DECISIONS_REL, "how": "Run the skill again on the same units.",
-                      "items": [f"`{a['unit']}:{a['outcome']}` {a['answer']}" + (f": {_one_line(a.get('text'), 120)}"
-                                                                                 if a.get("text") else "") for a in done]})
+                      "items": [(f"`{a['unit']}:{a['outcome']}` {a['answer']}" if a.get("outcome") else f"`{a['unit']}`")
+                                + (f": {_one_line(a.get('text'), 120)}" if a.get("text") else "") for a in done]})
 
     conflicts = [(u, c) for u in units for c in u.get("source_conflicts", [])]
     if conflicts:
@@ -225,15 +227,20 @@ def _slug(text: str) -> str:
     return s[:60].rstrip("-") or "decision"
 
 
-def decision_add(root: Path, rdir: Path | None, unit: str, outcome: str, answer: str, text: str = "",
+def decision_add(root: Path, rdir: Path | None, unit: str, outcome: str | None, answer: str | None, text: str = "",
                  title: str = "") -> dict:
-    """Store the owner's answer to one item as a dated decision the next runs read."""
-    if answer not in ANSWERS:
+    """Store the owner's answer as a dated decision the next runs read: to an item of the review
+    (`outcome` + keep|change), or to a question of the agent's own (no outcome: `text` is the rule)."""
+    if not outcome:
+        if not text.strip():
+            die("a decision without --outcome is a rule in the owner's words: give it as --text")
+        answer = "rule"
+    elif answer not in ANSWERS:
         die(f"--answer must be one of {', '.join(ANSWERS)}")
     if answer == "change" and not text.strip():
         die("--answer change needs --text: what it should do instead, in the owner's words")
     o = None
-    if rdir is not None:
+    if rdir is not None and outcome:
         o = next((x for x in load_json(rdir / "units" / unit / "outcomes.json", []) if x.get("id") == outcome), None)
         if o is None:
             die(f"no outcome {outcome} in unit {unit} of run {rdir.name}")
@@ -242,7 +249,9 @@ def decision_add(root: Path, rdir: Path | None, unit: str, outcome: str, answer:
     title = " ".join((title or f"{unit}: {_one_line(topic, 80)}").split())
     today = _dt.date.today().isoformat()
     lead = f"For {q['aspect']}, " if q.get("aspect") else ""
-    if answer == "keep" and (o or {}).get("outcome") == "bug":
+    if answer == "rule":
+        body = text.strip()
+    elif answer == "keep" and (o or {}).get("outcome") == "bug":
         cex = (o or {}).get("counterexample")
         body = (f"the rule “{_one_line(o.get('summary'), 400)}” does not apply here; what the code did before is "
                 "intended" + (f", e.g. {_fmt(cex, 300)}" if cex is not None else "") + ".")
@@ -259,7 +268,8 @@ def decision_add(root: Path, rdir: Path | None, unit: str, outcome: str, answer:
     context = []
     if o is not None:
         context = ["", "## The question", "", question_text(o)]
-    origin = f"lean-proof run {rdir.name}, {unit} {outcome}" if rdir is not None else f"lean-proof, {unit} {outcome}"
+    item = f"{unit} {outcome}" if outcome else f"{unit}, a question of the run"
+    origin = f"lean-proof run {rdir.name}, {item}" if rdir is not None else f"lean-proof, {item}"
     doc = ["---", f"date: {today}", "decided_by: owner", f"answer: {answer}", f"unit: {unit}",
            f"origin: {origin}", "---", "", f"# {title}", "", f"Decision of the owner, {today}: {body}", *context, ""]
     folder = root / DECISIONS_REL

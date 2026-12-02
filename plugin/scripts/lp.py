@@ -174,9 +174,10 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("action", choices=["add", "list"])
     s.add_argument("--run", help="the run whose review the owner answered (its title names it)")
     s.add_argument("--unit")
-    s.add_argument("--outcome", help="the item's id, e.g. O11")
+    s.add_argument("--outcome", help="the item's id, e.g. O11 (omit for a question of the run's own: --text is the rule)")
     s.add_argument("--answer", choices=list(nextlib.ANSWERS))
-    s.add_argument("--text", default="", help="change: what it should do instead (keep: an optional note)")
+    s.add_argument("--text", default="", help="change: what it should do instead (keep: an optional note; without "
+                   "--outcome: the owner's rule in their words)")
     s.add_argument("--title", default="", help="optional title of the decision file")
 
     s = sub.add_parser("assemble", help="build run.json from the unit files and compute metrics")
@@ -416,8 +417,9 @@ def main(argv: list[str] | None = None) -> int:
             folder = root / nextlib.DECISIONS_REL
             out(sorted(rel(root, f) for f in folder.glob("*.md")) if folder.is_dir() else [])
         else:
-            if not (a.unit and a.outcome and a.answer):
-                raise LpError("decision add needs --unit, --outcome and --answer keep|change")
+            if not a.unit or (a.outcome and not a.answer):
+                raise LpError("decision add needs --unit, and --outcome with --answer keep|change (or --text alone "
+                              "for a question of the run's own)")
             rdir = None
             try:
                 rdir = run_dir(root, a.run)

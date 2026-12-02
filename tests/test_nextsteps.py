@@ -171,3 +171,22 @@ def test_after_the_switch_over_a_bug_is_checked_not_fixed(tmp_path):
     text = (tmp_path / rec["decision"]).read_text()
     assert ('The rule “When late: half the price” does not apply here; what the code did before is intended, '
             'e.g. {"minutes": 90}.') in text
+
+
+def test_a_question_of_the_runs_own_is_answered_with_a_rule(tmp_path):
+    rdir, run = _run(tmp_path)
+    with pytest.raises(LpError, match="give it as --text"):
+        nextsteps.decision_add(tmp_path, rdir, "fees", None, None)
+    rec = nextsteps.decision_add(tmp_path, rdir, "fees", None, None, "The fee is based on the list price.")
+    text = (tmp_path / rec["decision"]).read_text()
+    assert "answer: rule" in text and "origin: lean-proof run r1, fees, a question of the run" in text
+    assert ": The fee is based on the list price." in text and "## The question" not in text
+    plan = nextsteps.compute(run, rdir)
+    assert "`fees`: The fee is based on the list price." in plan["steps"][2]["items"]
+
+
+def test_a_bug_without_a_frozen_statement_is_not_called_proven(tmp_path):
+    rdir, run = _run(tmp_path)
+    run["units"][0]["statements"] = []
+    how = nextsteps.compute(run, rdir)["steps"][0]["how"]
+    assert "frozen statement" not in how and how.startswith("Fix the code so it does what the source says")

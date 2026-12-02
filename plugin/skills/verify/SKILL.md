@@ -287,7 +287,10 @@ unchanged and must pass; then delete the old body. Record with `lp unit set … 
    add each check it lists under `missing_lp_checks` as a step of that workflow.
 3. Steps only you know about: `lp next add --run <run> --what "…" --where "…" --how "…"` (the
    check to make required, a toolchain to install; the pull request to review and merge once
-   it exists, then render again).
+   it exists, then render again). A question of your own that no outcome carries (e.g. which
+   value a caller passes) goes in the same way, with `--how "answer in one line"`; record the
+   owner's answer with `lp decision add --unit <unit> --text "<their words>"`, so it lands in
+   `verification/decisions/` like every other answer, not in a folder of its own.
 4. `lp assemble --run <run>` (builds `run.json`, computes metrics), `lp review --run <run>`
    (renders `review.md`, starting with "Your next steps", and prints those steps) and
    `lp validate --run <run>`; then `lp spec lock`.
