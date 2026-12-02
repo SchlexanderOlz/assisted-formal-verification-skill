@@ -176,6 +176,22 @@ def check_layers(tool: str, inp: dict, cwd: str) -> None:
             decide("deny", "lean-proof: the generated layer is Aeneas output; regenerate it, never edit it by hand.")
 
 
+def check_denied_paths(tool: str, inp: dict, cwd: str) -> None:
+    """LP_DENY_PATHS (os.pathsep-separated): paths no agent may touch, e.g. an eval's ground truth."""
+    denied = [os.path.realpath(p) for p in os.environ.get("LP_DENY_PATHS", "").split(os.pathsep) if p]
+    if not denied:
+        return
+    paths = target_paths(tool, inp, cwd)
+    if tool == "Bash":
+        cmd = inp.get("command") or ""
+        if any(d in cmd for d in denied):
+            decide("deny", "lean-proof: this path is off limits for this session (LP_DENY_PATHS).")
+    for p in paths:
+        for d in denied:
+            if p == d or p.startswith(d + os.sep) or (tool == "Grep" and d.startswith(p.rstrip(os.sep) + os.sep)):
+                decide("deny", "lean-proof: this path is off limits for this session (LP_DENY_PATHS).")
+
+
 def main() -> None:
     try:
         data = json.load(sys.stdin)
@@ -187,6 +203,7 @@ def main() -> None:
     role = role_of(data.get("agent_type") or "")
     _LOG.update({"agent_type": data.get("agent_type"), "agent_id": data.get("agent_id"), "tool": tool, "cwd": cwd,
                  "paths": target_paths(tool, inp, cwd) or ([inp.get("command", "")[:200]] if tool == "Bash" else [inp.get("url", "")] if tool == "WebFetch" else [])})
+    check_denied_paths(tool, inp, cwd)
     if role in ("current", "intended", "backtranslate"):
         check_blind(role, tool, inp, cwd)
     elif role == "scout":

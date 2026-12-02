@@ -5,12 +5,17 @@
                                 [--model opus] [--max-budget-usd 30] [--timeout-min 90]
                                 [--permission-mode dontAsk] [--label try-x] [--record "what changed"]
 
-Each run gets eval/runs/<fixture>/<UTC time>-<profile>[-<label>]/ with the workspace (a fresh copy
-of the fixture, git-initialised), prompt.txt, transcript.jsonl, stderr.log, score.json and
-summary.md. The nested Claude Code session is isolated from the user's own setup: no user
-settings, CLAUDE.md, plugins or MCP servers; only the plugin under test (--plugin-dir).
-Permissions: `dontAsk` with an explicit allowlist by default (nothing outside the list runs);
-`bypassPermissions` only on disposable CI runners.
+Each run gets <runs root>/<fixture>/<UTC time>-<profile>[-<label>]/ with the workspace (a fresh
+copy of the fixture, git-initialised), a snapshot of the plugin under test, prompt.txt,
+transcript.jsonl, stderr.log, score.json and summary.md.
+
+Isolation of the nested Claude Code session:
+- runs root outside the user's home ($LP_EVAL_RUNS, default /var/tmp/lean-proof-eval/runs; on CI
+  $RUNNER_TEMP): Claude Code loads CLAUDE.md files of every ancestor directory, so a workspace
+  under $HOME would pick up the user's personal instructions;
+- no user settings, plugins or MCP servers; only the plugin snapshot (--plugin-dir);
+- LP_DENY_PATHS makes the guard hook refuse any access to this repo's eval/ and tests/;
+- permissions: `dontAsk` with an explicit allowlist (nothing outside the list runs).
 """
 from __future__ import annotations
 
@@ -49,6 +54,14 @@ Context for this run:
 - Caps: proof_attempts = {proof_attempts}, loop_rounds = {loop_rounds}.
 - The owner is not available during the run: never ask, put everything that needs the owner into the review document.
 """
+
+
+def runs_root() -> Path:
+    if os.environ.get("LP_EVAL_RUNS"):
+        return Path(os.environ["LP_EVAL_RUNS"])
+    if os.environ.get("RUNNER_TEMP"):
+        return Path(os.environ["RUNNER_TEMP"]) / "lean-proof-eval" / "runs"
+    return Path("/var/tmp/lean-proof-eval/runs")
 
 
 def toolchain_env() -> dict[str, str]:
@@ -96,10 +109,15 @@ def main() -> int:
     through = scorer.PROFILES[a.profile]["through_step"]
     units = [u for u in meta["units"] if not a.units or u["name"] in a.units.split(",")]
     stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%d-%H%M%S")
-    out = REPO / "eval" / "runs" / a.fixture / f"{stamp}-{a.profile}{('-' + a.label) if a.label else ''}"
+    out = runs_root() / a.fixture / f"{stamp}-{a.profile}{('-' + a.label) if a.label else ''}"
+    if REPO in out.resolve().parents or Path.home() in out.resolve().parents:
+        print(f"warning: {out} is inside the repo or $HOME; ancestor CLAUDE.md files will leak into the run", file=sys.stderr)
     ws = out / "workspace"
     out.mkdir(parents=True)
+    plugin = out / "plugin"
+    shutil.copytree(REPO / "plugin", plugin, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
     env = toolchain_env()
+    env["LP_DENY_PATHS"] = os.pathsep.join(str(REPO / p) for p in ("eval", "tests", ".git"))
     prepare(fixture, ws, env)
 
     prompt = PROMPT.format(
@@ -115,7 +133,7 @@ def main() -> int:
     timeout_min = a.timeout_min or prof.get("timeout_minutes", 90)
     cmd = [
         "claude", "-p", prompt,
-        "--plugin-dir", str(REPO / "plugin"),
+        "--plugin-dir", str(plugin),
         "--model", a.model,
         "--output-format", "stream-json", "--verbose",
         "--setting-sources", "project,local",
@@ -145,7 +163,7 @@ def main() -> int:
                          "permission_mode": a.permission_mode, "units": [u["name"] for u in units], "label": a.label,
                          "plugin_commit": subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=REPO, capture_output=True, text=True).stdout.strip()}
     (out / "score.json").write_text(json.dumps(result, indent=2, ensure_ascii=False) + "\n")
-    md = scorer.markdown(result) + f"\nHarness: exit {exit_code}, {elapsed:.1f} min wall clock, run dir `{out.relative_to(REPO)}`\n"
+    md = scorer.markdown(result) + f"\nHarness: exit {exit_code}, {elapsed:.1f} min wall clock, run dir `{out}`\n"
     (out / "summary.md").write_text(md)
     print(md)
     if a.record:
@@ -153,7 +171,7 @@ def main() -> int:
         hist.mkdir(exist_ok=True)
         entry = {k: result.get(k) for k in ("fixture", "profile", "score", "components", "gates", "recall", "review_load", "cost", "cost_per_unit_usd")}
         entry.update({"planted": {p["id"]: p["credit"] for p in result.get("planted", [])}, "description": a.record,
-                      "harness": result["harness"], "run_dir": str(out.relative_to(REPO)), "date": stamp})
+                      "harness": result["harness"], "run_dir": str(out), "date": stamp})
         (hist / f"{stamp}-{a.fixture}-{a.profile}.json").write_text(json.dumps(entry, indent=2, ensure_ascii=False) + "\n")
     return 0
 

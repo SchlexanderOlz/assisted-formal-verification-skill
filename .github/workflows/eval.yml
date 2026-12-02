@@ -39,6 +39,7 @@ jobs:
       PROFILE: ${{ inputs.profile || 'quick' }}
       UNITS: ${{ inputs.units || '' }}
       MODEL: ${{ inputs.model || 'opus' }}
+      LP_EVAL_RUNS: ${{ github.workspace }}/../eval-runs
       CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
     steps:
@@ -70,7 +71,7 @@ jobs:
       - name: Run and score the skill
         run: |
           python3 eval/harness/run.py --fixture booking-core --profile "$PROFILE" --model "$MODEL" ${UNITS:+--units "$UNITS"} --label ci
-          RUN=$(ls -d eval/runs/booking-core/*-ci | tail -1)
+          RUN=$(ls -d "$LP_EVAL_RUNS"/booking-core/*-ci | tail -1)
           echo "RUN=$RUN" >> "$GITHUB_ENV"
           cat "$RUN/summary.md" >> "$GITHUB_STEP_SUMMARY"
       - name: Upload run (workspace, transcript, score)

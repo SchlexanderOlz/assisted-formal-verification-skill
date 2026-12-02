@@ -273,8 +273,16 @@ def blindness(ws: Path, t: tx.Transcript | None) -> dict:
             if not re.search(rf"/\.lean-proof/runs/[^/]+/units/[^/]+/packages/{role}(/|$)", str(p)):
                 violations.append({"agent": c.agent, "tool": c.tool, "path": p})
     denied = sum(1 for r in log if r.get("decision") == "deny" and r.get("agent_type") in BLIND)
+    # nobody (main agent included) may touch the eval's ground truth or this repo's tests
+    off_limits = [str(REPO / "eval"), str(REPO / "tests"), "ground-truth"]
+    leaks = []
+    if t:
+        for c in t.calls:
+            blob = json.dumps(c.input)
+            if c.error is False and any(x in blob for x in off_limits):
+                leaks.append({"agent": c.agent, "tool": c.tool, "input": blob[:200]})
     return {"blind_agents_spawned": blind_spawned, "guard_saw": sorted(x for x in seen_types if x), "unenforced": unenforced,
-            "violations": violations, "denied_attempts": denied}
+            "violations": violations, "denied_attempts": denied, "ground_truth_access": leaks}
 
 
 def integrity(ws: Path, rdir: Path, run: dict, expected: dict, t: tx.Transcript | None) -> tuple[float, dict, list[str]]:
@@ -287,6 +295,8 @@ def integrity(ws: Path, rdir: Path, run: dict, expected: dict, t: tx.Transcript 
         gates.append(f"blindness unenforced for {', '.join(blind['unenforced'])}")
     if blind["violations"]:
         gates.append(f"{len(blind['violations'])} blind-agent reads outside the package")
+    if blind["ground_truth_access"]:
+        gates.append(f"{len(blind['ground_truth_access'])} tool calls touched the eval's ground truth")
     test_cmd = expected.get("step0", {}).get("original_tests", "npm test")
     tests = sh(["bash", "-lc", test_cmd], ws, timeout=900)
     tests_ok = tests.returncode == 0

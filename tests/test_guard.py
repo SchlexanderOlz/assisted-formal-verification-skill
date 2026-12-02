@@ -70,3 +70,18 @@ def test_layer_rules_for_everyone(tmp_path):
     assert call(tmp_path, None, "Write", file_path=str(spec)) == "allow"
     assert call(tmp_path, None, "Bash", command="echo x > verification/lean/Verification/Generated/Funs.lean") == "deny"
     assert call(tmp_path, None, "Bash", command="aeneas -backend lean -dest verification/lean/Verification/Generated core.llbc") == "allow"
+
+
+def test_denied_paths_apply_to_every_agent(tmp_path, monkeypatch):
+    setup(tmp_path)
+    secret = tmp_path / "eval" / "fixtures" / "x" / "ground-truth"
+    secret.mkdir(parents=True)
+    (secret / "expected.json").write_text("{}")
+    env_payload = {"tool_name": "Read", "tool_input": {"file_path": str(secret / "expected.json")}, "cwd": str(tmp_path)}
+    out = subprocess.run([sys.executable, str(GUARD)], input=json.dumps(env_payload), capture_output=True, text=True, check=True,
+                         env={"LP_DENY_PATHS": str(tmp_path / "eval"), "PATH": "/usr/bin:/bin"}).stdout
+    assert json.loads(out)["hookSpecificOutput"]["permissionDecision"] == "deny"
+    grep_parent = {"tool_name": "Grep", "tool_input": {"pattern": "x", "path": str(tmp_path)}, "cwd": str(tmp_path)}
+    out = subprocess.run([sys.executable, str(GUARD)], input=json.dumps(grep_parent), capture_output=True, text=True, check=True,
+                         env={"LP_DENY_PATHS": str(tmp_path / "eval"), "PATH": "/usr/bin:/bin"}).stdout
+    assert json.loads(out)["hookSpecificOutput"]["permissionDecision"] == "deny"
