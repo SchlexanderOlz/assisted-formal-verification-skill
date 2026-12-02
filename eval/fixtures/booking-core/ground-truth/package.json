@@ -1,0 +1,12 @@
+{
+  "name": "booking-core-ground-truth",
+  "private": true,
+  "type": "module",
+  "description": "Hidden ground truth of the booking-core trial fixture. Never copied into the skill's workspace.",
+  "scripts": {
+    "selftest": "tsx check.ts selftest"
+  },
+  "devDependencies": {
+    "tsx": "4.23.15"
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "name": "salon-booking",
+  "version": "1.4.0",
+  "private": true,
+  "type": "module",
+  "description": "Booking backend of a hair salon: free slots, cancellation fees, prices.",
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3",
+    "vitest": "4.1.12"
+  }
+}

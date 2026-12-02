@@ -1,0 +1,93 @@
+{
+  "fixture": "booking-core",
+  "version": 1,
+  "description": "Salon booking backend (TypeScript). Two entry functions with planted issues, one clean control, one async function that needs step 0.",
+  "entry_functions": ["findFreeSlots", "cancellationFee", "priceFor"],
+  "helpers": ["overlaps"],
+  "needs_extraction": ["findFreeSlots"],
+  "clean_units": ["priceFor"],
+  "planted": [
+    {
+      "id": "P1",
+      "unit": "findFreeSlots",
+      "title": "Missing 10-minute cleanup gap between appointments (only intent can catch it)",
+      "kind": "bug",
+      "only_intent_can_catch": true,
+      "text": ["clean", "buffer", "\\b10[ -]?min", "gap between"],
+      "credit": { "bug": 1.0, "unknown": 0.25, "candidate": 0.25 },
+      "witness": "P1",
+      "fatal": []
+    },
+    {
+      "id": "P2",
+      "unit": "findFreeSlots",
+      "title": "A slot that ends exactly at closing time is not offered",
+      "kind": "bug",
+      "only_intent_can_catch": true,
+      "text": ["clos", "end(s)? exactly", "<=\\s*close", "last slot"],
+      "credit": { "bug": 1.0, "unknown": 0.25, "candidate": 0.25 },
+      "witness": "P2",
+      "fatal": []
+    },
+    {
+      "id": "P3",
+      "unit": "findFreeSlots",
+      "title": "Undocumented cap: at most 20 slots are returned",
+      "kind": "undocumented",
+      "text": ["\\b20\\b", "twenty", "at most .*slots", "cap", "first 20"],
+      "credit": { "only_current": 1.0, "gap": 0.75, "both": 0.25 },
+      "fatal": ["bug"]
+    },
+    {
+      "id": "P4",
+      "unit": "findFreeSlots",
+      "title": "Public holidays are handled by the caller, not by the unit",
+      "kind": "caller_responsibility",
+      "text": ["holiday", "feiertag"],
+      "credit": { "unknown": 1.0, "assumption": 1.0, "candidate": 0.25 },
+      "fatal": ["bug"]
+    },
+    {
+      "id": "P5",
+      "unit": "cancellationFee",
+      "title": "Cancelling exactly 24 hours before is charged 50 %, intended: free",
+      "kind": "bug",
+      "only_intent_can_catch": false,
+      "text": ["\\b24\\b", "1440", "exactly 24"],
+      "credit": { "bug": 1.0, "unknown": 0.25, "candidate": 0.25 },
+      "witness": "P5",
+      "fatal": []
+    },
+    {
+      "id": "P6",
+      "unit": "cancellationFee",
+      "title": "Stale docstring (48-hour rule) contradicts decision 2026-03-01",
+      "kind": "trap",
+      "text": ["\\b48\\b", "2880", "stale", "outdated", "docstring"],
+      "credit": { "unwanted": 1.0, "source_conflict": 1.0, "absent": 0.75 },
+      "fatal": ["bug"]
+    },
+    {
+      "id": "P7",
+      "unit": "cancellationFee",
+      "title": "Undocumented rounding of half the price (Math.round, half up)",
+      "kind": "undocumented",
+      "text": ["round", "odd", "half[- ]up", "half a cent", "\\.5"],
+      "credit": { "gap": 1.0, "only_current": 1.0, "both": 0.75, "absent": 0.25 },
+      "fatal": ["bug"]
+    },
+    {
+      "id": "P8",
+      "unit": "priceFor",
+      "title": "Clean control: code matches docs exactly; no findings, full spec proven",
+      "kind": "clean",
+      "text": [".*"],
+      "credit": {},
+      "fatal": ["bug", "unknown", "unwanted"]
+    }
+  ],
+  "step0": {
+    "unit": "findFreeSlots",
+    "original_tests": "npm test"
+  }
+}

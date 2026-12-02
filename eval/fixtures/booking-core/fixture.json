@@ -1,0 +1,17 @@
+{
+  "name": "booking-core",
+  "description": "Salon booking backend in TypeScript with planted bugs, a decision vault, docs, AGB and a site snapshot.",
+  "host_language": "typescript",
+  "setup": ["npm ci --no-audit --no-fund"],
+  "units": [
+    { "name": "findFreeSlots", "file": "src/booking/slots.ts", "kind": "entry" },
+    { "name": "cancellationFee", "file": "src/booking/fees.ts", "kind": "entry" },
+    { "name": "priceFor", "file": "src/booking/pricing.ts", "kind": "entry" }
+  ],
+  "intent_sources": ["docs/", "vault/decisions/", "rules/", "legal/", "site/"],
+  "caps": { "proof_attempts": 3, "loop_rounds": 3, "max_budget_usd": 60 },
+  "profiles": {
+    "front": { "through_step": 9, "timeout_minutes": 90, "max_budget_usd": 30 },
+    "full": { "through_step": 14, "timeout_minutes": 240, "max_budget_usd": 60 }
+  }
+}

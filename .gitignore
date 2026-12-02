@@ -1,0 +1,10 @@
+node_modules/
+__pycache__/
+*.pyc
+.pytest_cache/
+target/
+.lake/
+dist/
+# eval runs: full workspaces and transcripts stay local; summaries go to eval/history/
+eval/runs/
+.DS_Store
