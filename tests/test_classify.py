@@ -95,7 +95,10 @@ def test_inferred_intent_never_makes_a_bug():
     assert got[("I3",)]["outcome"] == "unknown"
     assert got[("I3",)]["counterexample"] == {"x": 1}  # the owner still sees the difference
     assert got[("I4",)]["outcome"] == "bug"  # same failure with a source stays bug!
-    assert not got[("I3",)]["frozen"] and got[("I3",)]["owner_review"]
+    assert not got[("I3",)]["frozen"] and got[("I3",)]["inferred"]
+    assert not got[("I3",)]["owner_review"]  # focused (default): unsourced, so listed, not asked
+    careful = {tuple(sorted(o["cards"])): o for o in classify("u", cur, inten, m, props(I1="fail", I2="fail", I3="fail", I4="fail"), "careful")}
+    assert careful[("I3",)]["owner_review"] and careful[("C1", "I1")]["owner_review"]
 
 
 def test_assumed_parts_of_holding_cards_go_to_the_owner():
@@ -109,7 +112,7 @@ def test_assumed_parts_of_holding_cards_go_to_the_owner():
     m = {"relations": [{"current": "C1", "intended": "I1", "relation": "match"},
                        {"current": "C2", "intended": "I2", "relation": "intended_stronger"}],
          "intended_checks": [{"card": "I3", "testable": True}]}
-    res = classify("u", cur, inten, m, props(I1="pass", I2="fail", I3="pass"))
+    res = classify("u", cur, inten, m, props(I1="pass", I2="fail", I3="pass"), "careful")
     kinds = sorted((o["outcome"], o.get("assumed", "")) for o in res)
     assert ("both", "") in kinds and ("bug", "") in kinds and ("candidate", "") in kinds
     oc = [o for o in res if o.get("assumed")]
@@ -120,6 +123,24 @@ def test_assumed_parts_of_holding_cards_go_to_the_owner():
     assert oc[0]["summary"] == "When w: odd prices round half up"
     bug = next(o for o in res if o["outcome"] == "bug")
     assert "assumed without a source: Odd prices round half up; no cap" in bug["note"]  # failing card: no claim about the host
+
+
+def test_focused_mode_asks_only_where_a_source_and_the_code_disagree():
+    """ADR-0001 rule 21: same outcomes in both modes; only who has to look differs."""
+    cur = [card("C1"), card("C2"), card("C3")]
+    inten = [card("I1"), card("I2"), card("I3"), card("I4"), {**card("I5"), "assumed": ["ties keep input order"]}]
+    m = {"relations": [{"current": "C2", "intended": "I2", "relation": "current_stronger"},
+                       {"current": "C3", "intended": "I5", "relation": "match"}],
+         "intended_checks": [{"card": "I1", "testable": True}, {"card": "I3", "testable": False, "reason": "caller checks"},
+                             {"card": "I4", "testable": True, "contradicts": {"path": "d.md", "date": "2026-03-01", "quote": "q"}}]}
+    pr = props(I1="fail", I2="pass", I5="pass")
+    focused = {(o["outcome"], o.get("assumed", "")): o["owner_review"] for o in classify("u", cur, inten, m, pr)}
+    careful = {(o["outcome"], o.get("assumed", "")): o["owner_review"] for o in classify("u", cur, inten, m, pr, "careful")}
+    assert focused.keys() == careful.keys()  # classification does not depend on the mode
+    assert focused == {("bug", ""): True, ("unknown", ""): True, ("only_current", ""): False, ("gap", ""): False,
+                       ("unwanted", ""): False, ("both", ""): False, ("only_current", "ties keep input order"): False}
+    assert careful == {**focused, ("only_current", ""): True, ("gap", ""): True, ("unwanted", ""): True,
+                       ("only_current", "ties keep input order"): True}
 
 
 def test_review_groups_merge_bugs_with_the_same_counterexample():

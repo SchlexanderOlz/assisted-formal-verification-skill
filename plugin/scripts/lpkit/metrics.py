@@ -29,6 +29,14 @@ def review_groups(outcomes: list[dict]) -> list[list[dict]]:
     return groups
 
 
+KEPT = {"only_current", "gap", "unwanted", "unknown"}
+
+
+def is_kept(o: dict) -> bool:
+    """An outcome the focused review mode lists without asking: no source says the code is wrong."""
+    return o.get("outcome") in KEPT and not o.get("owner_review")
+
+
 def compute(units: list[dict], sorry_hits: list[str], open_items: list[dict]) -> dict:
     outcome_counts: Counter[str] = Counter()
     cards_total = 0
@@ -72,5 +80,6 @@ def compute(units: list[dict], sorry_hits: list[str], open_items: list[dict]) ->
         "mutation_score": mutation,
         "open_items": len(open_items),
         "owner_review_load": review_load,
+        "kept_as_is": sum(1 for u in units for o in u.get("outcomes", []) if is_kept(o)),
         "cost": None,
     }

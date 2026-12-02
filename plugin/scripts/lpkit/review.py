@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 
 from .common import load_json
-from .metrics import review_groups
+from .metrics import is_kept, review_groups
 
 SECTIONS = [
     ("bug", "bug! — the code contradicts the intended behaviour", "Each has a concrete counterexample. The frozen statement describes the intended behaviour and is proven after the fix (the Rust port implements it)."),
@@ -49,6 +49,9 @@ def render(rdir: Path) -> str:
         f"Units: {', '.join(u['name'] for u in units)}. Steps run: 0–{run.get('through_step')}.",
         f"Outcomes: " + (", ".join(f"{k} {v}" for k, v in counts.items()) or "none") + ".",
         f"Items that need you: **{owner_total}**. Open items: {m.get('open_items', 0)}. `sorry` in checked proofs: {m.get('sorry_count', 0)}.",
+        (f"Review mode: careful (every behaviour no source confirms is a question for you)." if run.get("review") == "careful" else
+         f"Review mode: focused (you are asked only where a source and the code disagree; {m.get('kept_as_is', 0)} undocumented "
+         "behaviours are kept as the code does them and listed at the end of the decisions; run with `--careful` to confirm each one)."),
         "",
     ]
     summary = rdir / "summary.md"
@@ -70,6 +73,8 @@ def render(rdir: Path) -> str:
     out += ["## Needs your decision", ""]
     for key, title, explain in SECTIONS:
         rows = [(u, g) for u in units for g in review_groups(u.get("outcomes", [])) if g[0]["outcome"] == key]
+        if not rows and key not in ("bug", "unknown") and run.get("review") != "careful":
+            continue  # focused mode: these are listed under "Kept as the code does it"
         out += [f"### {title} ({len(rows)})", "", explain, ""]
         for u, group in rows:
             o = group[0]
@@ -107,11 +112,26 @@ def render(rdir: Path) -> str:
     for u, d in diffs:
         out.append(f"- **{u['name']}** — `{_fmt(d)}`")
     out.append("")
+    kept = [(u, o) for u in units for o in u.get("outcomes", []) if is_kept(o)]
+    if kept:
+        out += [f"### Kept as the code does it ({len(kept)})", "",
+                "No source says otherwise, so the proofs keep the current behaviour. Nothing to do; skim for anything "
+                "that surprises you, or run with `--careful` to confirm each one.", ""]
+        labels = {"only_current": "current behaviour", "gap": "the code says more than the sources",
+                  "unwanted": "dropped, contradicts a decision", "unknown": "Agent 2 expected otherwise, without a source"}
+        for u, o in kept:
+            what = o.get("assumed") and "Agent 2 filled this in without a source" or labels.get(o["outcome"], o["outcome"])
+            out.append(f"- **{u['name']}** ({what}) — {o['summary']}")
+        out.append("")
     questions = [(u, q) for u in units for q in u.get("agent2", {}).get("open_questions", [])]
-    if questions:
+    if questions and run.get("review") == "careful":
         out += [f"### Open questions from the sources ({len(questions)})", ""]
         out += [f"- **{u['name']}** — {q}" for u, q in questions]
         out.append("")
+    elif questions:  # focused: the code's answer is kept (above); the questions stay folded
+        out += [f"<details><summary>Open questions Agent 2 noted while reading the sources ({len(questions)})</summary>", ""]
+        out += [f"- **{u['name']}** — {q}" for u, q in questions]
+        out += ["", "</details>", ""]
 
     not_done = []
     for u in units:

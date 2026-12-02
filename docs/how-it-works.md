@@ -15,7 +15,7 @@ you, never as a guess. The authoritative spec is [`spec.md`](spec.md); additions
 ## Invoking it
 
 ```
-/lean-proof:verify [scope ...] [--unit <name> ...] [--max-units N] [--through-step N] [--no-interrupt]
+/lean-proof:verify [scope ...] [--unit <name> ...] [--max-units N] [--through-step N] [--careful] [--no-interrupt]
 ```
 
 | Argument | Meaning |
@@ -24,6 +24,7 @@ you, never as a guess. The authoritative spec is [`spec.md`](spec.md); additions
 | `--unit <name>` | Verify exactly these functions and skip the selection. |
 | `--max-units N` | At most N entry functions from the selection (default 5). |
 | `--through-step N` | Stop after step N: 6 = findings only, 9 = frozen Lean spec, 14 = everything. |
+| `--careful` | Ask about every behaviour no source confirms. Default: you are asked only where a source and the code disagree; the rest is kept as the code does it and listed. Proofs are the same either way. |
 | `--no-interrupt` | Never stop to ask; everything for you goes into the review. |
 
 ## What happens

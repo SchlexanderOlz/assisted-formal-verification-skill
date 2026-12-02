@@ -1,7 +1,7 @@
 ---
 name: verify
 description: Formally verify critical pure business logic of a host codebase (e.g. TypeScript) within a repo scope. Selects the business-critical functions in the scope, lets two blind agents describe their current and intended behaviour, filters conflicts with property tests and mutation testing, freezes the agreed statements in Lean 4, ports the logic to a pure Rust core and proves it via Charon + Aeneas, and gives the owner one plain-language review document. Use when the user asks to formally verify, prove or lock down business logic with Lean, or runs /lean-proof:verify.
-argument-hint: "[scope path ...] [--unit name ...] [--max-units N] [--through-step N] [--no-interrupt]"
+argument-hint: "[scope path ...] [--unit name ...] [--max-units N] [--through-step N] [--careful] [--no-interrupt]"
 ---
 
 # lean-proof: verify
@@ -22,6 +22,11 @@ Arguments: `$ARGUMENTS`
   the review as next candidates.
 - `--through-step N`: stop after step N (e.g. 9 = everything before the Rust port). Record
   the remaining steps as `not_run` in the review.
+- `--careful`: review mode careful. By default (focused) the owner is asked only where a source
+  and the code disagree (bug!, sourced rules this function can't check, conflicting sources,
+  proof problems); behaviour no source mentions is kept as the code does it and only listed.
+  Careful makes each of those a question too. The mode changes only who has to look: cards,
+  outcomes, statements and proofs are the same (ADR-0001 rule 21). `lp init --careful` records it.
 - `--no-interrupt`: the owner is not available. Never stop to ask. Everything that needs the
   owner goes into the review document. This also counts as "the owner said to work without
   interruption" (spec §8).
@@ -73,7 +78,7 @@ Arguments: `$ARGUMENTS`
 2. Config: `verification/lean-proof.toml` (create it with `lp config init` if missing: intent
    sources (docs, decision vault, rules files, legal texts, site snapshots: look for them),
    caps, host language, test command; units come from step S or `--unit`).
-3. `lp init --scope <path …> [--through-step N]` (or `lp init --units <u1,u2,…>` with `--unit`)
+3. `lp init --scope <path …> [--through-step N] [--careful]` (or `lp init --units <u1,u2,…>` with `--unit`)
    → prints the run id and creates `.lean-proof/runs/<run>/` with `config.json` and `log.md`.
    Keep `log.md` current: one line per step per unit (what you did, result). `lp` marks
    steps 1–6 and 8 as done when their command succeeds; mark the others yourself with
@@ -214,7 +219,9 @@ unchanged and must pass; then delete the old body. Record with `lp unit set … 
 
 **14. Review + PR text.** Write `<run dir>/summary.md` (see `references/review.md`: the findings
 in plain words, what the owner must confirm or decide, what changed in the host repo, what
-was not run and why). Then `lp assemble --run <run>` (builds `run.json`, computes metrics),
+was not run and why). In focused mode "what the owner must decide" is only what `lp` marks for
+review (and decisions outside the outcomes, such as deployment); mention the kept-as-is
+behaviours by count, not one by one. Then `lp assemble --run <run>` (builds `run.json`, computes metrics),
 `lp review --run <run>` (renders `review.md` with your summary on top) and `lp validate --run <run>`.
 If the port exists, `lp ci install --crate <crate>` adds the proof workflow to the host repo
 (spec §9: the owner makes it a required check).

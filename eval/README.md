@@ -68,6 +68,9 @@ before and after), host tests fail after the run, `sorry` in checked proofs, spe
 
 Reported next to the score (not part of it): recall (planted issues with full credit),
 owner review load, cost (USD, minutes, turns) and cost per unit.
+The skill runs in its default review mode (focused: the owner is asked only where a source and
+the code disagree); `run.py --careful` measures the careful mode. Findings are scored on the
+outcomes, which are the same in both modes; only the review load differs.
 
 ## The verdict: several runs, thresholds, stability
 LLM runs are noisy (one run of the same skill version reported the undocumented cap as a
@@ -104,6 +107,7 @@ package) must each move exactly their target.
 (cd eval/fixtures/booking-core/ground-truth && npm ci)      # once
 python3 eval/harness/run.py --profile quick --units cancellationFee --label try1
 python3 eval/harness/run.py --profile quick --runs 2 --record "describe the change"   # verdict + eval/history/
+python3 eval/harness/run.py --profile quick --runs 2 --careful --label careful          # careful review mode
 python3 eval/harness/aggregate.py <run dir> [<run dir> ...]                          # verdict for existing runs
 python3 eval/harness/compare.py <before> <after>                                     # deltas of two results
 ```

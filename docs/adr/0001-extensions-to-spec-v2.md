@@ -88,6 +88,18 @@ choices the plugin makes; each is general (not tied to a fixture) and can be rev
     2 h / 24 h thresholds and its rounding under "Conventions", which handed Agent 2 current
     behaviour.
 
+## Review mode (added 2026-12-02, owner request)
+21. **Two review modes, one classification.** `focused` (default) asks the owner only where a
+    source and the code disagree: bug!, unknowns that rest on a source, conflicting sources,
+    open proof items and unexplained port differences. Everything no source mentions
+    (`only_current`, gaps, `unwanted`, `assumed` items, Agent 2's unsourced expectations the code
+    doesn't meet) is kept as the code does it and listed once under "Kept as the code does it",
+    without counting as an item. `--careful` makes each of those a question (the earlier
+    behaviour). Cards, outcomes, frozen statements and proofs are identical in both modes;
+    `lp classify` only sets `owner_review` by mode. Why: after rule 19 the owner review load on
+    the development fixture doubled (9 → 18 items for three functions), mostly details that
+    change nothing; the owner wants a switch between sensitive and quiet.
+
 ## Open
 - Token caps per unit (spec §11) can't be measured from inside a session; the eval harness
   measures cost per run and per unit. Inside the skill the caps are proof attempts and loop rounds.

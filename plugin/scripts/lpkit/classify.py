@@ -17,8 +17,11 @@ from .schema import validate_cards, validate_matching, validate_props
 
 # outcomes whose card(s) are frozen and proven
 FROZEN = {"both", "gap", "only_current", "bug", "candidate"}
-# outcomes the owner has to look at
+# outcomes the owner has to look at in careful review mode
 OWNER = {"only_current", "gap", "bug", "unknown", "unwanted"}
+# review modes (ADR-0001 rule 21): focused asks the owner only where a source and the code
+# disagree; careful also asks about every behaviour no source confirms
+MODES = ("focused", "careful")
 
 INFERRED = ("Agent 2 inferred this without a source (confidence low) and the host behaves differently: "
             "no bug! without a source; the owner decides whether it should hold")
@@ -70,7 +73,15 @@ def load_unit_inputs(udir: Path) -> tuple[list[dict], list[dict], dict, dict | N
     return current, intended, matching, props
 
 
-def classify(unit: str, current: list[dict], intended: list[dict], matching: dict, props: dict | None) -> list[dict]:
+def needs_owner(outcome: str, mode: str, inferred: bool = False) -> bool:
+    """focused: bug! and unknowns that rest on a source; careful: everything in OWNER."""
+    if mode == "careful":
+        return outcome in OWNER
+    return outcome == "bug" or (outcome == "unknown" and not inferred)
+
+
+def classify(unit: str, current: list[dict], intended: list[dict], matching: dict, props: dict | None,
+             mode: str = "focused") -> list[dict]:
     cur = {c["id"]: c for c in current}
     inten = {c["id"]: c for c in intended}
     results = {r["card"]: r for r in (props or {}).get("results", [])}
@@ -85,7 +96,7 @@ def classify(unit: str, current: list[dict], intended: list[dict], matching: dic
     seen: set[tuple[str, tuple[str, ...], str]] = set()
     assumed_seen: set[str] = set()
 
-    def add(outcome: str, cards: list[str], primary: dict, **extra: Any) -> None:
+    def add(outcome: str, cards: list[str], primary: dict, inferred: bool = False, **extra: Any) -> None:
         key = (outcome, tuple(sorted(cards)), str(extra.get("assumed") or ""))
         if key in seen:
             return
@@ -98,8 +109,10 @@ def classify(unit: str, current: list[dict], intended: list[dict], matching: dic
             "summary": _text(primary),
             "full_spec": bool(primary.get("full_spec")),
             "frozen": outcome in FROZEN,
-            "owner_review": outcome in OWNER,
+            "owner_review": needs_owner(outcome, mode, inferred),
         }
+        if inferred:
+            rec["inferred"] = True
         rec.update({k: v for k, v in extra.items() if v is not None})
         outcomes.append(rec)
 
@@ -122,7 +135,7 @@ def classify(unit: str, current: list[dict], intended: list[dict], matching: dic
         fail = failed(i)
         if rel == "match":
             if fail and _inferred(inten[i]):
-                add("unknown", [i, c], inten[i], counterexample=fail.get("counterexample"), host_replay=fail.get("host_replay"),
+                add("unknown", [i, c], inten[i], inferred=True, counterexample=fail.get("counterexample"), host_replay=fail.get("host_replay"),
                     note=f"{INFERRED} (Agent 1 card {c} claimed it too and was wrong)")
             elif fail:
                 add("bug", [i, c], inten[i], counterexample=fail.get("counterexample"), host_replay=fail.get("host_replay"),
@@ -136,7 +149,7 @@ def classify(unit: str, current: list[dict], intended: list[dict], matching: dic
                 held([c, i], inten[i])
         elif rel == "intended_stronger":
             if fail and _inferred(inten[i]):
-                add("gap", [c, i], cur[c], prove=c, counterexample=fail.get("counterexample"), host_replay=fail.get("host_replay"),
+                add("gap", [c, i], cur[c], inferred=True, prove=c, counterexample=fail.get("counterexample"), host_replay=fail.get("host_replay"),
                     note=f"{i} (intended) is stronger than {c} (current); {INFERRED}. The weaker current card is proven")
             elif fail:
                 add("bug", [i, c], inten[i], counterexample=fail.get("counterexample"), host_replay=fail.get("host_replay"),
@@ -161,7 +174,7 @@ def classify(unit: str, current: list[dict], intended: list[dict], matching: dic
         if chk.get("contradicts"):
             add("unwanted", [iid], card, source=chk["contradicts"], note=chk.get("reason"))
         elif res and res.get("status") == "fail" and _inferred(card):
-            add("unknown", [iid], card, counterexample=res.get("counterexample"), host_replay=res.get("host_replay"), note=INFERRED)
+            add("unknown", [iid], card, inferred=True, counterexample=res.get("counterexample"), host_replay=res.get("host_replay"), note=INFERRED)
         elif res and res.get("status") == "fail":
             add("bug", [iid], card, counterexample=res.get("counterexample"), host_replay=res.get("host_replay"),
                 note=_with_assumed(None, card))
@@ -177,8 +190,13 @@ def classify(unit: str, current: list[dict], intended: list[dict], matching: dic
     return outcomes
 
 
+def review_mode(rdir: Path) -> str:
+    mode = load_json(rdir / "config.json", {}).get("review", "focused")
+    return mode if mode in MODES else "focused"
+
+
 def run_classify(udir: Path, unit: str) -> list[dict]:
     current, intended, matching, props = load_unit_inputs(udir)
-    outcomes = classify(unit, current, intended, matching, props)
+    outcomes = classify(unit, current, intended, matching, props, review_mode(udir.parent.parent))
     dump_json(udir / "outcomes.json", outcomes)
     return outcomes

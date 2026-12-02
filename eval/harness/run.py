@@ -63,7 +63,7 @@ SANDBOX_NOTE = "\n".join([
 ])
 IDLE_AFTER_RESULT_S = 180  # a session that wrote its final result and then sits idle this long is ended
 
-PROMPT = """/lean-proof:verify {scope}{pins} --through-step {through} --no-interrupt
+PROMPT = """/lean-proof:verify {scope}{pins} --through-step {through}{careful} --no-interrupt
 
 Context for this run:
 - Host repository: this directory (TypeScript, tests with `npm test`).
@@ -181,6 +181,7 @@ def main() -> int:
     ap.add_argument("--max-budget-usd", type=float)
     ap.add_argument("--timeout-min", type=float)
     ap.add_argument("--permission-mode", default="dontAsk", choices=["dontAsk", "auto", "bypassPermissions"])
+    ap.add_argument("--careful", action="store_true", help="run the skill in careful review mode (default: focused)")
     ap.add_argument("--label", default="")
     ap.add_argument("--record", help="write a history entry with this description (eval/history/)")
     ap.add_argument("--dry-run", action="store_true", help="prepare the workspace and print the command only")
@@ -215,6 +216,7 @@ def main() -> int:
         scope=" ".join(meta.get("scope") or ["."]),
         pins="".join(f" --unit {u['name']}" for u in units) if a.units else "",  # a subset is pinned; otherwise the skill selects
         through=through,
+        careful=" --careful" if a.careful else "",
         sources=", ".join(meta["intent_sources"]),
         proof_attempts=meta["caps"]["proof_attempts"],
         loop_rounds=meta["caps"]["loop_rounds"],
@@ -252,6 +254,7 @@ def main() -> int:
     result = scorer.score(fixture, ws, out / "transcript.jsonl", a.profile, covered, extra_gates=tampered)
     result["harness"] = {"exit": exit_code, "ended": ended, "wall_min": round(elapsed, 1), "model": a.model, "budget_usd": budget,
                          "permission_mode": a.permission_mode, "units": [u["name"] for u in units], "label": a.label,
+                         "review": "careful" if a.careful else "focused",
                          "plugin_commit": version["commit"], "plugin_dirty": version["dirty"], "plugin_tree": version["tree"],
                          "harness_hash": hhash}
     (out / "score.json").write_text(json.dumps(result, indent=2, ensure_ascii=False) + "\n")
@@ -286,6 +289,8 @@ def run_batch(a: argparse.Namespace) -> int:
             passthrough += [flag, str(val)]
     if a.keep_build:
         passthrough.append("--keep-build")
+    if a.careful:
+        passthrough.append("--careful")
 
     def one(i: int) -> int:
         out = outs[i]

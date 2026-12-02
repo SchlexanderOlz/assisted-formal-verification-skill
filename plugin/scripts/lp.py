@@ -50,6 +50,8 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--units", default="", help="comma-separated unit names (default: all configured)")
     s.add_argument("--scope", nargs="+", help="repo scope (paths/globs); units are selected in step S")
     s.add_argument("--through-step", type=int, default=14)
+    s.add_argument("--careful", action="store_true",
+                   help="also ask the owner about every behaviour no source confirms (default: only where sources and code disagree)")
 
     s = sub.add_parser("scope", help="step S: inventory of candidate functions in the run's scope (or the given paths)")
     s.add_argument("paths", nargs="*")
@@ -151,7 +153,7 @@ def main(argv: list[str] | None = None) -> int:
         out({"written": runslib.ci_install(root, a.crate), "owner_todo": "make the `lean-proof / proofs` check required for PRs into the main branches"})
     elif a.cmd == "init":
         units = [u.strip() for u in a.units.split(",") if u.strip()]
-        run_id = runslib.init(root, cfg, units, a.through_step, a.scope)
+        run_id = runslib.init(root, cfg, units, a.through_step, a.scope, a.careful)
         out({"run": run_id, "dir": rel(root, root / ".lean-proof" / "runs" / run_id)})
     elif a.cmd == "scope":
         rdir = None

@@ -65,7 +65,8 @@ def _new_unit(rdir: Path, name: str, kind: str, file: str, through_step: int) ->
     })
 
 
-def init(root: Path, cfg: dict, units: list[str], through_step: int, scope: list[str] | None = None) -> str:
+def init(root: Path, cfg: dict, units: list[str], through_step: int, scope: list[str] | None = None,
+         careful: bool = False) -> str:
     """Start a run: for named units (configured in lean-proof.toml), or for a repo scope whose
     units the main agent selects afterwards (step S: `lp scope`, selection.json, `lp units apply`)."""
     known = {u["name"]: u for u in cfg.get("units", [])}
@@ -86,10 +87,12 @@ def init(root: Path, cfg: dict, units: list[str], through_step: int, scope: list
     (rdir / "units").mkdir(parents=True)
     for u in units:
         _new_unit(rdir, u, known[u].get("kind", "entry"), known[u]["file"], through_step)
+    review = "careful" if careful else "focused"
     dump_json(rdir / "config.json", {"caps": cfg["caps"], "through_step": through_step, "units": units, "scope": scope,
-                                     "intent": cfg["intent"], "project": cfg["project"]})
+                                     "review": review, "intent": cfg["intent"], "project": cfg["project"]})
     what = f"scope {', '.join(scope)} (units selected in step S)" if scope is not None and not units else f"units: {', '.join(units)}"
-    (rdir / "log.md").write_text(f"# Run {run_id}\n\nStarted {now_iso()}, {what}, through step {through_step}.\n\n", encoding="utf-8")
+    (rdir / "log.md").write_text(f"# Run {run_id}\n\nStarted {now_iso()}, {what}, through step {through_step}, "
+                                 f"review mode {review}.\n\n", encoding="utf-8")
     (state_dir(root) / "current").write_text(run_id + "\n", encoding="utf-8")
     gi = state_dir(root) / ".gitignore"
     if not gi.exists():
@@ -342,6 +345,7 @@ def assemble(root: Path, cfg: dict, rdir: Path) -> dict:
         "through_step": conf.get("through_step"),
         "caps": conf.get("caps"),
         "scope": conf.get("scope"),
+        "review": conf.get("review", "focused"),
         "selection": load_json(rdir / "selection.json", None),
         "units": units,
         "open_items": open_items,
