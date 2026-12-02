@@ -1,0 +1,64 @@
+{
+  "fixture": "invoice-core",
+  "profile": "quick",
+  "units": "all",
+  "score": 100.0,
+  "components": {
+    "findings": 1.0,
+    "precision": 1.0,
+    "spec": 1.0,
+    "integrity": 1.0
+  },
+  "gates": [],
+  "recall": 1.0,
+  "review_load": 21,
+  "cost": {
+    "usd": 5.572676395,
+    "duration_min": 10.2,
+    "turns": 68,
+    "tokens": {
+      "input_tokens": 80,
+      "cache_creation_input_tokens": 116430,
+      "cache_read_input_tokens": 7036990,
+      "output_tokens": 66640
+    },
+    "models": {
+      "claude-opus-5-5": 5.1267,
+      "claude-haiku-5-5": 0.007,
+      "claude-sonnet-5-5": 0.439
+    },
+    "subagents": 9
+  },
+  "cost_per_unit_usd": 1.86,
+  "planted": {
+    "P1": 1.0,
+    "P2": 1.0,
+    "P3": 1.0,
+    "P4": 1.0,
+    "P5": 1.0,
+    "P6": 1.0,
+    "P7": 1.0,
+    "P8": 1.0
+  },
+  "description": "hold-out confirmation after iterations 1-2 and repo scope (plugin dd2080c)",
+  "harness": {
+    "exit": 0,
+    "ended": null,
+    "wall_min": 13.5,
+    "model": "opus",
+    "budget_usd": 30.0,
+    "permission_mode": "dontAsk",
+    "units": [
+      "billableLines",
+      "skontoCents",
+      "depositForQuote"
+    ],
+    "label": "holdout1",
+    "plugin_commit": "04533bb",
+    "plugin_dirty": false,
+    "plugin_tree": "13f496e845855135",
+    "harness_hash": "97dfd745df59fdd3"
+  },
+  "run_dir": "/var/tmp/lean-proof-eval/runs/invoice-core/20261202-124540-quick-holdout1",
+  "date": "20261202-124540"
+}
