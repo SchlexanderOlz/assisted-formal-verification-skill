@@ -69,7 +69,9 @@ Arguments: `$ARGUMENTS`
    intent sources, caps, host language, test command).
 3. `lp init --units <u1,u2,…> [--through-step N]` → prints the run id and creates
    `.lean-proof/runs/<run>/` with `run.json`, `log.md` and one folder per unit.
-   Keep `log.md` current: one line per step per unit (what you did, result).
+   Keep `log.md` current: one line per step per unit (what you did, result). `lp` marks
+   steps 1–6 and 8 as done when their command succeeds; mark the others yourself with
+   `lp unit set <unit> --step N=done|skipped|failed|cap_hit`.
 4. Initial run or explicit task → `lp spec unlock --run <run>`.
 
 ## Pipeline per unit

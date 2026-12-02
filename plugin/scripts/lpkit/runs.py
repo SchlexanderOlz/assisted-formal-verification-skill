@@ -114,6 +114,16 @@ def unit_set(rdir: Path, unit: str, *, kind: str | None, pure_core: str | None, 
     return info
 
 
+def mark_steps(rdir: Path, unit: str, steps: dict[str, str]) -> None:
+    """Bookkeeping done by the lp command that completes a step (never downgrades 'done')."""
+    path = rdir / "units" / unit / "unit.json"
+    info = load_json(path)
+    for num, status in steps.items():
+        if info["steps"].get(num) not in (None, "not_run") and info["steps"].get(num) != "done":
+            info["steps"][num] = status
+    dump_json(path, info)
+
+
 def _json_arg(value: str, flag: str) -> dict:
     try:
         obj = json.loads(Path(value).read_text() if Path(value).is_file() else value)

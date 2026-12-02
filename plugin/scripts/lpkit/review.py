@@ -96,6 +96,17 @@ def render(rdir: Path) -> str:
         out += [f"- **{u['name']}** — {q}" for u, q in questions]
         out.append("")
 
+    not_done = []
+    for u in units:
+        missing = {k: v for k, v in (u.get("steps") or {}).items() if v not in ("done", "skipped")}
+        if missing:
+            groups: dict[str, list[str]] = {}
+            for k, v in sorted(missing.items(), key=lambda kv: int(kv[0])):
+                groups.setdefault(v, []).append(k)
+            not_done.append(f"- **{u['name']}**: " + "; ".join(f"{status.replace('_', ' ')}: steps {', '.join(steps)}" for status, steps in groups.items()))
+    if not_done:
+        out += ["## Not run or not finished", "", *not_done, ""]
+
     out += ["## Per unit", ""]
     for u in units:
         pc = u.get("pure_core") or {}

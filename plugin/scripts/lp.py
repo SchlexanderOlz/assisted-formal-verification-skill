@@ -153,6 +153,9 @@ def main(argv: list[str] | None = None) -> int:
     elif a.cmd == "package":
         rdir = run_dir(root, a.run)
         files = packagelib.build(root, cfg, rdir, a.unit, a.role, Path(a.scout) if a.scout else None, a.statement)
+        pk = rdir / "units" / a.unit / "packages"
+        if a.role != "backtranslate" and (pk / "current").is_dir() and (pk / "intended").is_dir():
+            runslib.mark_steps(rdir, a.unit, {"1": "done", "2": "done"})
         out({"package": rel(root, rdir / "units" / a.unit / "packages" / a.role), "files": files})
     elif a.cmd == "ts":
         if a.action == "callsites":
@@ -183,6 +186,7 @@ def main(argv: list[str] | None = None) -> int:
         if problems:
             out("\n".join(problems))
             return 1
+        runslib.mark_steps(rdir, a.unit, {"3": "done"})
         out("cards ok")
     elif a.cmd == "check":
         doc = load_json(Path(a.file))
@@ -199,6 +203,10 @@ def main(argv: list[str] | None = None) -> int:
     elif a.cmd == "classify":
         rdir = run_dir(root, a.run)
         outcomes = classifylib.run_classify(unit_dir(rdir, a.unit), a.unit)
+        done = {"4": "done"}
+        if (rdir / "units" / a.unit / "props.json").is_file():
+            done["5"] = "done"
+        runslib.mark_steps(rdir, a.unit, done)
         counts: dict[str, int] = {}
         for o in outcomes:
             counts[o["outcome"]] = counts.get(o["outcome"], 0) + 1
@@ -214,6 +222,7 @@ def main(argv: list[str] | None = None) -> int:
             eq[mid] = reason
         res = mutationlib.score(root, Path(a.report).resolve(), a.file, a.lines, eq)
         dump_json(udir / "mutation.json", res)
+        runslib.mark_steps(rdir, a.unit, {"6": "done" if res["passes"] else "failed"})
         out(res)
     elif a.cmd == "spec":
         if a.action == "unlock":
@@ -245,6 +254,8 @@ def main(argv: list[str] | None = None) -> int:
         udir = unit_dir(rdir, a.unit)
         lean_dir = root / cfg["project"]["lean_dir"]
         res = evalchecklib.run(lean_dir, Path(a.lean_file), Path(a.expected), udir / "evalcheck.json")
+        if res["pass"]:
+            runslib.mark_steps(rdir, a.unit, {"8": "done"})
         out(res)
         return 0 if res["pass"] else 1
     elif a.cmd == "open-item":
