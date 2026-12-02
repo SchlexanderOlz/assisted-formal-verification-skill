@@ -14,10 +14,13 @@ the review lists each source, where it came from and why, and what was left out.
 
 ## 2. The repository
 `lp sources scan --run <run>` lists candidate folders and files (docs, decisions, ADRs, legal
-texts, rules, specs, site and FAQ texts) with file count, newest date and first titles. Use those
-that state what the code in the scope should do: business rules, decisions, terms, policies, texts
-customers see. Skip generated API references, setup guides, other products' docs:
-`lp sources skip --run <run> --path <path> --reason "…"`. Every candidate gets a decision.
+texts, rules, specs, site and FAQ texts, and every text file at the repository root such as
+`PRODUCT.md` or `FEATURES.md`) with file count, newest date and first titles. Use those that
+state what the code in the scope should do: business rules, decisions, terms, policies, texts
+customers see. Skip generated API references, setup and release guides, other products' docs,
+and audit or code-review reports that describe what the code does (that is current behaviour,
+and it would break Agent 2's blindness): `lp sources skip --run <run> --path <path> --reason "…"`.
+Every candidate gets a decision.
 
 ## 3. Connectors (on by default; `--no-connectors` turns this off)
 Look at this session's tools for connectors that hold notes, documents or decisions: a notes

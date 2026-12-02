@@ -26,8 +26,12 @@ TEXT_EXT = (".md", ".mdx", ".txt", ".html", ".htm", ".rst", ".adoc", ".org")
 # directory names that usually hold statements of intent (matched case-insensitively)
 INTENT_DIRS = {"docs", "doc", "documentation", "adr", "adrs", "decisions", "decision-log", "rfc", "rfcs", "spec",
                "specs", "specification", "requirements", "legal", "terms", "policies", "policy", "rules", "wiki",
-               "handbook", "vault", "notes", "site", "content", "faq", "agb", "contracts"}
-ROOT_FILES = re.compile(r"^(readme|agb|terms|tos|privacy|datenschutz|policy|rules|requirements|spec)[\w.-]*\.(md|txt|html?|rst)$", re.I)
+               "handbook", "vault", "notes", "site", "content", "faq", "agb", "contracts", "knowledge", "kb",
+               "product", "domain", "glossary"}
+# every text file at the repository root is a candidate (PRODUCT.md, FEATURES.md, …) except these,
+# which describe the project's tooling or history, not what the product should do
+NOT_INTENT_ROOT = re.compile(r"^(changelog|changes|history|license|licence|copying|notice|authors|contributing|"
+                             r"code_of_conduct|security|claude|agents|gemini|copilot)\b", re.I)
 SKIP_DIRS = {"node_modules", ".git", ".lean-proof", "verification", "dist", "build", "out", "coverage", "vendor",
              "test", "tests", "__tests__", ".next", ".turbo", "generated", "target", "__pycache__"}
 DATE = re.compile(r"\b(20\d\d-[01]\d-[0-3]\d)\b")
@@ -68,7 +72,7 @@ def scan(root: Path) -> list[dict]:
     """Candidate sources of truth in the repository. The scan decides nothing."""
     cands: list[dict] = []
     for f in sorted(root.iterdir()):
-        if f.is_file() and ROOT_FILES.match(f.name):
+        if f.is_file() and f.suffix.lower() in TEXT_EXT and not NOT_INTENT_ROOT.match(f.name):
             cands.append({"path": f.name, "kind": "root file", "files": 1, "newest": _newest([f]), "titles": _titles([f])})
 
     def walk(d: Path, depth: int) -> None:

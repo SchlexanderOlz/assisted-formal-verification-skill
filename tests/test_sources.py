@@ -38,6 +38,15 @@ def test_scan_finds_intent_folders_and_root_files_but_not_dependencies(repo):
     assert "2026-03-01-policy.md: Cancellation policy" in got["docs"]["titles"]
 
 
+def test_scan_lists_every_root_text_file_except_tooling_and_history(repo):
+    root, _, _ = repo
+    for name in ("PRODUCT.md", "FEATURES.md", "CHANGELOG.md", "LICENSE.md", "CLAUDE.md", "AGENTS.md", "notes.txt"):
+        (root / name).write_text(f"# {name}\n")
+    (root / "package.json").write_text("{}")
+    got = {c["path"] for c in sources.scan(root) if c["kind"] == "root file"}
+    assert got == {"README.md", "PRODUCT.md", "FEATURES.md", "notes.txt"}
+
+
 def test_outside_folders_are_snapshotted_into_the_run_and_packaged(repo):
     root, rdir, vault = repo
     sources.add(root, rdir, "docs", "docs", "", "scan", "dated decisions")
