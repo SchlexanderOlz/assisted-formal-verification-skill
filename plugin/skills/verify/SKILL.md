@@ -276,20 +276,25 @@ inputs just outside the proven ranges (`references/port.md`): every call must th
 open items). Host body → call into the core via the facade module; the existing host tests run
 unchanged and must pass; then delete the old body. Record with `lp unit set … --switch-over`.
 
-**14. Review + PR text.** Write `<run dir>/summary.md` (see `references/review.md`: the findings
-in plain words, what the owner must confirm or decide, what changed in the host repo, what
-was not run and why). In focused mode "what the owner must decide" is only what `lp` marks for
-review (and decisions outside the outcomes, such as deployment); mention the kept-as-is
-behaviours by count, not one by one. Then `lp assemble --run <run>` (builds `run.json`, computes metrics),
-`lp review --run <run>` (renders `review.md` with your summary on top) and `lp validate --run <run>`.
-If the port exists, `lp ci install --crate <crate>` adds the proof workflow to the host repo
-(spec §9: the owner makes it a required check). A workflow the repository changed is kept;
-add each check it lists under `missing_lp_checks` as a step of that workflow. Steps only you know about go into the owner's
-list before `lp review`: `lp next add --run <run> --what "…" --where "…" --how "…"` (the pull
-request to review and merge, the check to make required, a toolchain to install).
-`lp spec lock`. Your final chat message: one line with the path of `review.md` (and of
-`verification/PROOFS.md`), one line of counts (statements proven, bugs, questions, open items),
-then the "Your next steps" block exactly as `lp review` printed it — nothing else.
+**14. Review + PR text.** In this order:
+1. Write `<run dir>/summary.md` (see `references/review.md`: the findings in plain words, what
+   the owner must confirm or decide, what changed in the host repo, what was not run and why).
+   In focused mode "what the owner must decide" is only what `lp` marks for review (and
+   decisions outside the outcomes, such as deployment); mention the kept-as-is behaviours by
+   count, not one by one.
+2. If the port exists, `lp ci install --crate <crate>` adds the proof workflow to the host repo
+   (spec §9: the owner makes it a required check). A workflow the repository changed is kept;
+   add each check it lists under `missing_lp_checks` as a step of that workflow.
+3. Steps only you know about: `lp next add --run <run> --what "…" --where "…" --how "…"` (the
+   check to make required, a toolchain to install; the pull request to review and merge once
+   it exists, then render again).
+4. `lp assemble --run <run>` (builds `run.json`, computes metrics), `lp review --run <run>`
+   (renders `review.md`, starting with "Your next steps", and prints those steps) and
+   `lp validate --run <run>`; then `lp spec lock`.
+
+Your final chat message: one line with the path of `review.md` (and of `verification/PROOFS.md`),
+one line of counts (statements proven, bugs, questions, open items), then the "Your next steps"
+block exactly as `lp review` printed it — nothing else.
 
 ## Outcome table (spec §6, applied by `lp classify`)
 | Case | Outcome | Next |
