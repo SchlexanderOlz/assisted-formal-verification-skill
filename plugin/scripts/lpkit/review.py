@@ -54,6 +54,19 @@ def render(rdir: Path) -> str:
     summary = rdir / "summary.md"
     if summary.is_file():  # written by the main agent: plain words, what to do, what was not run
         out += [summary.read_text(encoding="utf-8").strip(), ""]
+    sel = run.get("selection")
+    if run.get("scope") is not None or sel:
+        cands = (sel or {}).get("candidates", [])
+        picked = [c for c in cands if c.get("decision") == "selected"]
+        skipped = [c for c in cands if c.get("decision") == "skipped"]
+        out += ["## Scope and unit selection", "",
+                f"Scope: {', '.join(run.get('scope') or ['.'])}. Selected {len(picked)} of {len(cands)} candidate functions"
+                + (f" (at most {sel.get('max_units')} entry functions)" if sel and sel.get("max_units") else "") + ".", ""]
+        out += [f"- **{c['name']}** ({c.get('kind', 'entry')}, `{c['file']}`): {c.get('reason', '')}" for c in picked]
+        if skipped:
+            out += ["", "Not selected:", ""]
+            out += [f"- {c['name']} (`{c['file']}`): {c.get('reason', '')}" for c in skipped]
+        out.append("")
     out += ["## Needs your decision", ""]
     for key, title, explain in SECTIONS:
         rows = [(u, g) for u in units for g in review_groups(u.get("outcomes", [])) if g[0]["outcome"] == key]

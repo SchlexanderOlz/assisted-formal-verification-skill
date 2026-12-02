@@ -15,7 +15,9 @@ verification/
   current                         id of the current run
   spec-unlocked                   present while the spec layer may be written
   runs/<run>/
-    config.json  log.md  open-items.json  run.json  review.md
+    config.json  log.md  open-items.json  run.json  review.md  summary.md
+    scope.json                    step S: lp scope (candidate functions in the scope)
+    selection.json                step S (you): every candidate, selected or skipped, with a reason
     units/<unit>/
       unit.json                   lp unit set …
       signature.md                step 1 (you)

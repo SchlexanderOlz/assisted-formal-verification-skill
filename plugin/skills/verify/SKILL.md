@@ -1,7 +1,7 @@
 ---
 name: verify
-description: Formally verify critical pure business logic of a host codebase (e.g. TypeScript). Two blind agents describe current and intended behaviour, conflicts are filtered with property tests and mutation testing, the agreed statements are frozen in Lean 4, the logic is ported to a pure Rust core and proven via Charon + Aeneas, and the owner gets one plain-language review document. Use when the user asks to formally verify, prove or lock down business logic with Lean, or runs /lean-proof:verify.
-argument-hint: "[unit ...] [--through-step N] [--no-interrupt]"
+description: Formally verify critical pure business logic of a host codebase (e.g. TypeScript) within a repo scope. Selects the business-critical functions in the scope, lets two blind agents describe their current and intended behaviour, filters conflicts with property tests and mutation testing, freezes the agreed statements in Lean 4, ports the logic to a pure Rust core and proves it via Charon + Aeneas, and gives the owner one plain-language review document. Use when the user asks to formally verify, prove or lock down business logic with Lean, or runs /lean-proof:verify.
+argument-hint: "[scope path ...] [--unit name ...] [--max-units N] [--through-step N] [--no-interrupt]"
 ---
 
 # lean-proof: verify
@@ -13,8 +13,13 @@ minutes. The authoritative spec is `docs/spec.md` of the lean-proof repo; this f
 operational playbook for it.
 
 Arguments: `$ARGUMENTS`
-- unit names (entry functions) to verify; if none are given, read `units` from
-  `verification/lean-proof.toml`, or ask (unless `--no-interrupt`).
+- **scope**: one or more paths or globs inside the repository (directories or files, e.g.
+  `packages/core/src` or `lib/**/*.ts`); default: the whole repository. You select the units
+  inside it yourself (step S). An argument that is not a path in the repository but names a
+  function is a unit name, as if given with `--unit`.
+- `--unit <name>` (repeatable): verify exactly these entry functions; skips step S.
+- `--max-units N`: at most N entry functions from step S (default 5); the others are listed in
+  the review as next candidates.
 - `--through-step N`: stop after step N (e.g. 9 = everything before the Rust port). Record
   the remaining steps as `not_run` in the review.
 - `--no-interrupt`: the owner is not available. Never stop to ask. Everything that needs the
@@ -56,7 +61,7 @@ Arguments: `$ARGUMENTS`
   `lean-proof:prover` (Opus). Agents 1 and 2 of a unit run **in parallel**.
 - References (read the one for the step you are on, not all at once):
   `references/run-layout.md` (directory layout and every file format — read first),
-  `references/step0-extract.md`, `references/property-tests.md`, `references/mutation.md`,
+  `references/scope.md`, `references/step0-extract.md`, `references/property-tests.md`, `references/mutation.md`,
   `references/lean-spec.md`, `references/toolchain.md`, `references/aeneas-proving.md`,
   `references/port.md`, `references/review.md`.
 
@@ -65,14 +70,30 @@ Arguments: `$ARGUMENTS`
    charon, aeneas, cargo. Missing Lean/Aeneas/Charon: run the installer described in
    `references/toolchain.md`. If a tool for a later step can't be installed, run up to the last
    possible step and say so in the review.
-2. Config: `verification/lean-proof.toml` (create it with `lp config init` if missing: units,
-   intent sources, caps, host language, test command).
-3. `lp init --units <u1,u2,…> [--through-step N]` → prints the run id and creates
-   `.lean-proof/runs/<run>/` with `run.json`, `log.md` and one folder per unit.
+2. Config: `verification/lean-proof.toml` (create it with `lp config init` if missing: intent
+   sources (docs, decision vault, rules files, legal texts, site snapshots: look for them),
+   caps, host language, test command; units come from step S or `--unit`).
+3. `lp init --scope <path …> [--through-step N]` (or `lp init --units <u1,u2,…>` with `--unit`)
+   → prints the run id and creates `.lean-proof/runs/<run>/` with `config.json` and `log.md`.
    Keep `log.md` current: one line per step per unit (what you did, result). `lp` marks
    steps 1–6 and 8 as done when their command succeeds; mark the others yourself with
    `lp unit set <unit> --step N=done|skipped|failed|cap_hit`.
 4. Initial run or explicit task → `lp spec unlock --run <run>`.
+
+## Step S: from the scope to units (`references/scope.md`)
+Skip it when units were given. `lp scope --run <run>` lists every function in the scope's
+source files (size, async/IO, where it is used, which intent files talk about its topic) and
+writes `<run>/scope.json`. Read the intent sources' headings and the candidates' signatures,
+then choose the **entry functions** that hold business rules whose mistakes cost money, time,
+legal trouble or trust (prices, fees, discounts, availability, eligibility, deadlines, limits,
+state changes), that the intent sources say something about, and whose logic is pure or can be
+split into loader + pure core in step 0. Not: routes and handlers that only wire things
+together, data access, formatting, generic utilities. Callees of an entry function belong to
+its unit; a callee becomes a helper unit only if it holds a rule of its own that others use.
+At most `--max-units` entry functions, ranked by criticality, evidence in the sources and how
+small the pure core is. Write `<run>/selection.json` with **every** candidate (selected or
+skipped, one-line reason each), then `lp units apply --run <run>` creates the units. The review
+shows the selection, so the owner can correct it for the next run.
 
 ## Pipeline per unit
 A unit is an entry function (needs a **full functional spec**) or a helper (single

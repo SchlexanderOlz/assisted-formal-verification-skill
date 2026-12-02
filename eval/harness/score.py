@@ -188,7 +188,13 @@ def findings(expected: dict, run: dict, replays: dict) -> tuple[float, list[dict
 
 def precision(expected: dict, run: dict, replays: dict, verified_tp: set[str]) -> tuple[float, list[dict]]:
     rows = []
+    judged = set(expected.get("entry_functions", [])) | set(expected.get("helpers", []))
     for u in run.get("units", []):
+        if judged and u["name"] not in judged:  # selected by the skill, but outside the fixture's ground truth
+            rows += [{"outcome": f"{u['name']}/{o['id']}", "summary": (o.get("summary") or "")[:160], "weight": None,
+                      "verdict": "not judged: unit outside the fixture's ground truth", "replay": None}
+                     for o in u.get("outcomes", []) if o.get("outcome") == "bug"]
+            continue
         regs = [re.compile(x, re.I) for p in expected["planted"] if p["unit"] == u["name"] and p.get("witness") for x in p["text"]]
         texts = {c["outcome"]["id"]: c["text"] for c in candidates(u) if c.get("outcome")}
         for o in u.get("outcomes", []):
@@ -208,8 +214,9 @@ def precision(expected: dict, run: dict, replays: dict, verified_tp: set[str]) -
                 verdict, w = "unverified and matches no planted bug", 0.0
             rows.append({"outcome": k, "summary": (o.get("summary") or "")[:160], "verdict": verdict, "weight": w,
                          "replay": {x: rep.get(x) for x in ("valid", "differs", "witnesses", "error")} if rep else None})
-    if rows:
-        value = sum(r["weight"] for r in rows) / len(rows)
+    scored = [r for r in rows if r["weight"] is not None]
+    if scored:
+        value = sum(r["weight"] for r in scored) / len(scored)
     else:  # reporting nothing must not earn the precision points when there were bugs to find
         value = 0.0 if any(p.get("witness") for p in expected["planted"]) else 1.0
     return value, rows
@@ -424,8 +431,20 @@ def score(fixture: Path, ws: Path, transcript_path: Path | None, profile: str, u
         "cost": cost,
         "cost_per_unit_usd": round(cost["usd"] / n_units, 2) if cost and cost.get("usd") else None,
         "steps": {u["name"]: u.get("steps") for u in run.get("units", [])},
+        "selection": selection_detail(expected, run, units),
     })
     return result
+
+
+def selection_detail(expected: dict, run: dict, pinned: list[str] | None) -> dict:
+    """Which units the skill chose in step S, against the fixture's entry functions."""
+    chosen = [u["name"] for u in run.get("units", [])]
+    want = list(expected.get("entry_functions", []))
+    if pinned:
+        return {"pinned": pinned, "selected": chosen}
+    return {"scope": run.get("scope"), "expected": want, "selected": chosen,
+            "missing": [w for w in want if w not in chosen],
+            "extra": [c for c in chosen if c not in want and c not in expected.get("helpers", [])]}
 
 
 def markdown(r: dict) -> str:
@@ -443,6 +462,11 @@ def markdown(r: dict) -> str:
         lines.append("")
     if r.get("bug_reports"):
         lines += ["bug! reports:", ""] + [f"- {b['outcome']}: {b['verdict']}" for b in r["bug_reports"]] + [""]
+    sel = r.get("selection") or {}
+    if "expected" in sel:
+        lines.append(f"Unit selection (scope {', '.join(sel.get('scope') or ['.'])}): selected {', '.join(sel['selected']) or 'none'}"
+                     + (f"; missing {', '.join(sel['missing'])}" if sel["missing"] else "")
+                     + (f"; extra {', '.join(sel['extra'])}" if sel["extra"] else "") + "\n")
     c = r.get("cost") or {}
     lines.append(f"Cost: ${c.get('usd')} total, {c.get('duration_min')} min, {c.get('turns')} turns, {c.get('subagents')} subagents; "
                  f"owner review load: {r.get('review_load')}; recall: {r.get('recall')}")

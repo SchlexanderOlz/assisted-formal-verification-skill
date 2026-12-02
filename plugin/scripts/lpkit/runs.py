@@ -52,35 +52,73 @@ def config_init(root: Path, units: list[str], host_language: str, test_command: 
     return path
 
 
-def init(root: Path, cfg: dict, units: list[str], through_step: int) -> str:
+def _new_unit(rdir: Path, name: str, kind: str, file: str, through_step: int) -> None:
+    udir = rdir / "units" / name
+    udir.mkdir(parents=True)
+    dump_json(udir / "unit.json", {
+        "name": name,
+        "kind": kind,
+        "host_symbol": {"file": file, "name": name},
+        "pure_core": None,
+        "assumptions": [],
+        "steps": {str(s): "pending" if s <= through_step else "not_run" for s in STEPS},
+    })
+
+
+def init(root: Path, cfg: dict, units: list[str], through_step: int, scope: list[str] | None = None) -> str:
+    """Start a run: for named units (configured in lean-proof.toml), or for a repo scope whose
+    units the main agent selects afterwards (step S: `lp scope`, selection.json, `lp units apply`)."""
     known = {u["name"]: u for u in cfg.get("units", [])}
-    if not units:
+    if scope is not None:
+        from . import scope as scopelib
+
+        scopelib.resolve_scope(root, scope)  # every entry must exist inside the repository
+        scope = [s for s in scope] or ["."]
+    elif not units:
         units = list(known)
-    if not units:
-        die("no units given and none configured (lp config init --unit name:file:entry …)")
+    if not units and scope is None:
+        die("no units and no scope (lp init --scope <path> …, or lp config init --unit name:file:entry …)")
     missing = [u for u in units if u not in known]
     if missing:
         die(f"units not in verification/lean-proof.toml: {', '.join(missing)}")
     run_id = _dt.datetime.now(_dt.timezone.utc).strftime("%Y%m%d-%H%M%S")
     rdir = state_dir(root) / "runs" / run_id
+    (rdir / "units").mkdir(parents=True)
     for u in units:
-        udir = rdir / "units" / u
-        udir.mkdir(parents=True)
-        dump_json(udir / "unit.json", {
-            "name": u,
-            "kind": known[u].get("kind", "entry"),
-            "host_symbol": {"file": known[u]["file"], "name": u},
-            "pure_core": None,
-            "assumptions": [],
-            "steps": {str(s): "pending" if s <= through_step else "not_run" for s in STEPS},
-        })
-    dump_json(rdir / "config.json", {"caps": cfg["caps"], "through_step": through_step, "units": units, "intent": cfg["intent"], "project": cfg["project"]})
-    (rdir / "log.md").write_text(f"# Run {run_id}\n\nStarted {now_iso()}, units: {', '.join(units)}, through step {through_step}.\n\n", encoding="utf-8")
+        _new_unit(rdir, u, known[u].get("kind", "entry"), known[u]["file"], through_step)
+    dump_json(rdir / "config.json", {"caps": cfg["caps"], "through_step": through_step, "units": units, "scope": scope,
+                                     "intent": cfg["intent"], "project": cfg["project"]})
+    what = f"scope {', '.join(scope)} (units selected in step S)" if scope is not None and not units else f"units: {', '.join(units)}"
+    (rdir / "log.md").write_text(f"# Run {run_id}\n\nStarted {now_iso()}, {what}, through step {through_step}.\n\n", encoding="utf-8")
     (state_dir(root) / "current").write_text(run_id + "\n", encoding="utf-8")
     gi = state_dir(root) / ".gitignore"
     if not gi.exists():
         gi.write_text("# runs are reviewed via review.md; keep them out of git unless you want them\nruns/\ncurrent\nspec-unlocked\n", encoding="utf-8")
     return run_id
+
+
+def units_apply(root: Path, rdir: Path) -> dict:
+    """Step S: turn the selected candidates of <run>/selection.json into units."""
+    from . import scope as scopelib
+
+    sel = load_json(rdir / "selection.json")
+    conf = load_json(rdir / "config.json")
+    problems = scopelib.validate_selection(sel, root, conf.get("scope"))
+    if problems:
+        die("selection.json:\n  " + "\n  ".join(problems))
+    chosen = [{"name": c["name"], "file": c["file"], "kind": c.get("kind", "entry")} for c in sel["candidates"] if c["decision"] == "selected"]
+    added = scopelib.append_units(root, chosen)
+    created = []
+    for u in chosen:
+        if not (rdir / "units" / u["name"]).is_dir():
+            _new_unit(rdir, u["name"], u["kind"], u["file"], conf["through_step"])
+            created.append(u["name"])
+    conf["units"] = list(dict.fromkeys(list(conf.get("units") or []) + [u["name"] for u in chosen]))
+    dump_json(rdir / "config.json", conf)
+    with (rdir / "log.md").open("a", encoding="utf-8") as fh:
+        fh.write(f"- step S: selected {', '.join(u['name'] for u in chosen)}; "
+                 f"{sum(1 for c in sel['candidates'] if c['decision'] == 'skipped')} candidates skipped (selection.json)\n")
+    return {"units": conf["units"], "added_to_config": added, "unit_dirs_created": created}
 
 
 def unit_set(rdir: Path, unit: str, *, kind: str | None, pure_core: str | None, lines: str | None, step0: str | None,
@@ -303,6 +341,8 @@ def assemble(root: Path, cfg: dict, rdir: Path) -> dict:
         "assembled_at": now_iso(),
         "through_step": conf.get("through_step"),
         "caps": conf.get("caps"),
+        "scope": conf.get("scope"),
+        "selection": load_json(rdir / "selection.json", None),
         "units": units,
         "open_items": open_items,
         "sorry": sorry,

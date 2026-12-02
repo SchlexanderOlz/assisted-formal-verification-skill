@@ -18,6 +18,7 @@ from lpkit import mutation as mutationlib  # noqa: E402
 from lpkit import package as packagelib  # noqa: E402
 from lpkit import review as reviewlib  # noqa: E402
 from lpkit import runs as runslib  # noqa: E402
+from lpkit import scope as scopelib  # noqa: E402
 from lpkit import spec as speclib  # noqa: E402
 from lpkit.common import LpError, dump_json, find_root, load_config, load_json, rel, run_dir, unescape_html, unit_dir  # noqa: E402
 from lpkit.schema import validate_cards, validate_matching, validate_props, validate_run, validate_statements  # noqa: E402
@@ -47,7 +48,16 @@ def main(argv: list[str] | None = None) -> int:
 
     s = sub.add_parser("init", help="start a run")
     s.add_argument("--units", default="", help="comma-separated unit names (default: all configured)")
+    s.add_argument("--scope", nargs="+", help="repo scope (paths/globs); units are selected in step S")
     s.add_argument("--through-step", type=int, default=14)
+
+    s = sub.add_parser("scope", help="step S: inventory of candidate functions in the run's scope (or the given paths)")
+    s.add_argument("paths", nargs="*")
+    s.add_argument("--run")
+
+    s = sub.add_parser("units", help="step S: turn <run>/selection.json into units")
+    s.add_argument("action", choices=["apply"])
+    s.add_argument("--run")
 
     s = sub.add_parser("unit", help="update a unit record")
     s.add_argument("action", choices=["set", "show"])
@@ -141,8 +151,22 @@ def main(argv: list[str] | None = None) -> int:
         out({"written": runslib.ci_install(root, a.crate), "owner_todo": "make the `lean-proof / proofs` check required for PRs into the main branches"})
     elif a.cmd == "init":
         units = [u.strip() for u in a.units.split(",") if u.strip()]
-        run_id = runslib.init(root, cfg, units, a.through_step)
+        run_id = runslib.init(root, cfg, units, a.through_step, a.scope)
         out({"run": run_id, "dir": rel(root, root / ".lean-proof" / "runs" / run_id)})
+    elif a.cmd == "scope":
+        rdir = None
+        try:
+            rdir = run_dir(root, a.run)
+        except LpError:
+            if a.run:
+                raise
+        paths = a.paths or (scopelib.scope_of_run(rdir) if rdir else None) or ["."]
+        inv = scopelib.inventory(root, cfg, paths, lambda f: packagelib.node_json(root, "outline", str(f)))
+        if rdir:
+            scopelib.write_inventory(rdir, inv)
+        out(inv)
+    elif a.cmd == "units":
+        out(runslib.units_apply(root, run_dir(root, a.run)))
     elif a.cmd == "unit":
         rdir = run_dir(root, a.run)
         unit_dir(rdir, a.unit)

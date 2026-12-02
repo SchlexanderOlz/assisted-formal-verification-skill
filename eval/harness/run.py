@@ -63,11 +63,10 @@ SANDBOX_NOTE = "\n".join([
 ])
 IDLE_AFTER_RESULT_S = 180  # a session that wrote its final result and then sits idle this long is ended
 
-PROMPT = """/lean-proof:verify {units} --through-step {through} --no-interrupt
+PROMPT = """/lean-proof:verify {scope}{pins} --through-step {through} --no-interrupt
 
 Context for this run:
 - Host repository: this directory (TypeScript, tests with `npm test`).
-- Units (entry functions): {unit_lines}
 - Intent sources: {sources}
 - This is the initial run, so the spec layer may be written.
 - Caps: proof_attempts = {proof_attempts}, loop_rounds = {loop_rounds}.
@@ -213,9 +212,9 @@ def main() -> int:
     prepare(fixture, ws, env)
 
     prompt = PROMPT.format(
-        units=" ".join(u["name"] for u in units),
+        scope=" ".join(meta.get("scope") or ["."]),
+        pins="".join(f" --unit {u['name']}" for u in units) if a.units else "",  # a subset is pinned; otherwise the skill selects
         through=through,
-        unit_lines="; ".join(f"{u['name']} in {u['file']}" for u in units),
         sources=", ".join(meta["intent_sources"]),
         proof_attempts=meta["caps"]["proof_attempts"],
         loop_rounds=meta["caps"]["loop_rounds"],

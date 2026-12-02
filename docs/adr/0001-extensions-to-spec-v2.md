@@ -65,6 +65,14 @@ choices the plugin makes; each is general (not tied to a fixture) and can be rev
 17. **One review item per cause:** bug! outcomes with the same counterexample are one item, and
     source conflicts naming the same sources are merged; the owner review load counts items.
 
+## Invocation (added 2026-12-02, owner request)
+18. **The skill takes a repo scope** (paths or globs inside the repository, default the whole
+    repository) instead of a list of functions. A new **step S** before step 0 inventories the
+    scope (`lp scope`), the main agent selects at most `--max-units` entry functions by business
+    criticality, evidence in the intent sources and purity, records every candidate with a
+    reason (`selection.json`, shown in the review), and `lp units apply` creates the units.
+    `--unit <name>` still pins units and skips step S.
+
 ## Open
 - Token caps per unit (spec §11) can't be measured from inside a session; the eval harness
   measures cost per run and per unit. Inside the skill the caps are proof attempts and loop rounds.
