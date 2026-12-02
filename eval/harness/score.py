@@ -122,8 +122,12 @@ def replay_bugs(run: dict, gt: Path) -> dict[str, dict]:
                 reps.append(r)
     if not reps:
         return {}
-    tmp = gt / ".replays.json"
-    tmp.write_text(json.dumps(reps))
+    # one file per scorer: runs scored at the same time (two batches in parallel) must not read
+    # each other's replays, and nothing is written into the fixture
+    fd, name = tempfile.mkstemp(prefix="lp-replays-", suffix=".json")
+    tmp = Path(name)
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        fh.write(json.dumps(reps))
     try:
         proc = sh(["npx", "--no-install", "tsx", "check.ts", "replay", "--input", str(tmp)], gt, timeout=300)
     finally:
