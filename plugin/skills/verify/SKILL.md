@@ -185,9 +185,14 @@ and guarantee. Write `units/<unit>/matching.json` (format in `run-layout.md`):
 - For each intended card without a relation: check (a) does it contradict a recorded decision
   or rule? Compare dates: a newer decision overrides an older doc, docstring, FAQ or site
   text. If it contradicts, cite the decision with its date (`contradicts`). Also decide
-  `testable`: can the guarantee be stated over the shared signature at all? (A guarantee that
-  needs data the pure core doesn't get — e.g. something the caller checks — is not testable;
-  record the caller responsibility in the unit's `assumptions`.)
+  `testable`: is the guarantee this function's job, stated over the shared signature? It is
+  not (`testable: false`, the reason names the caller; record it with `lp unit set <unit>
+  --assumption '…'`) when it needs data the pure core doesn't get, and when a caller already
+  enforces the rule in the code (it filters, rejects or returns early around this call), even
+  if this function receives the data and ignores it: the rule holds in the system, and this
+  function leaves it to the caller. Read the call sites in `scout.json` before you mark a card
+  testable. The same goes for the full spec: an aspect a caller enforces is no `full_spec_diffs`
+  entry of this function.
 - `superseded`: a current card that encodes behaviour an intended card with a source flags as
   wrong. When only part of the card is flagged (another rule in the same card, or the same rule
   on inputs outside the flagged region, e.g. a rounding card whose range includes the buggy
