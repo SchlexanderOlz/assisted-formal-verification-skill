@@ -9,12 +9,12 @@
         "integrity": 1.0
       },
       "stability": 1.0,
-      "harness_hash": "85fc8ab3896c2080",
-      "cost_usd": 5.58,
+      "harness_hash": "44abfb402b034781",
+      "cost_usd": 4.9,
       "runs": 2,
-      "run": "eval/history/20261202-135502-booking-core-quick-x2.json",
-      "commit": "c00fc18",
-      "note": "iteration 4 + review mode focused (default): 100 x2, stability 1.0, review load median 7"
+      "run": "eval/history/20261202-150058-booking-core-quick-x2.json",
+      "commit": "1808377",
+      "note": "norules1: Agent 2 makes no own rules (ADR 24); P8 clean in both runs, review load median 5.5"
     }
   }
 }
