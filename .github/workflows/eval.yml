@@ -62,10 +62,10 @@ jobs:
           path: |
             ~/.elan
             ~/.cache/lean-proof-toolchain
-          key: lean-proof-toolchain-${{ hashFiles('toolchain/versions.env') }}
+          key: lean-proof-toolchain-${{ hashFiles('plugin/toolchain/versions.env') }}
       - name: Install toolchain
         if: env.PROFILE != 'quick'
-        run: bash toolchain/install.sh
+        run: bash plugin/toolchain/install.sh
       - name: Install fixture dependencies
         run: (cd eval/fixtures/booking-core/ground-truth && npm ci --no-audit --no-fund)
       - name: Run and score the skill

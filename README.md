@@ -16,7 +16,8 @@ Spec: [`docs/spec.md`](docs/spec.md).
 /plugin install lean-proof@assisted-formal-verification
 ```
 Then, in the host repository: `/lean-proof:verify <entry function> …`. Steps 7–11 need the Lean
-toolchain: `bash toolchain/install.sh` from this repo, then `source toolchain/env.sh`.
+toolchain: `bash plugin/toolchain/install.sh` from this repo, then `source plugin/toolchain/env.sh`
+(the skill vendors both into the host repo with `lp ci install`).
 
 ## Layout
 
@@ -28,7 +29,7 @@ toolchain: `bash toolchain/install.sh` from this repo, then `source toolchain/en
 | `plugin/scripts/lp.py` | deterministic helpers: packages, outcome table, hashes, metrics, review |
 | `eval/` | trial fixtures with hidden ground truth, harness, scorer, baseline ([how scoring works](eval/README.md)) |
 | `tests/` | unit tests for `lp`, the guard and the scorer |
-| `toolchain/` | pinned Lean / Aeneas / Charon installer |
+| `plugin/toolchain/` | pinned Lean / Aeneas / Charon installer (vendored into host repos by `lp ci install`) |
 
 ## Development
 

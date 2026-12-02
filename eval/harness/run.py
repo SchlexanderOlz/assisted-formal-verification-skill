@@ -66,7 +66,7 @@ def runs_root() -> Path:
 
 def toolchain_env() -> dict[str, str]:
     env = dict(os.environ)
-    script = REPO / "toolchain" / "env.sh"
+    script = REPO / "plugin" / "toolchain" / "env.sh"
     if script.is_file():
         out = subprocess.run(["bash", "-c", f"source '{script}' >/dev/null 2>&1; env -0"], capture_output=True, text=True)
         if out.returncode == 0:
@@ -75,6 +75,7 @@ def toolchain_env() -> dict[str, str]:
                     k, v = item.split("=", 1)
                     env[k] = v
     env.pop("CLAUDECODE", None)  # let the nested session start as a top-level one
+    env.pop("CI", None)  # Lake would rebuild Aeneas from source with CI set (prebuilt archive mismatch)
     return env
 
 

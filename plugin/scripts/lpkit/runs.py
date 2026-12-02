@@ -188,7 +188,7 @@ def doctor(root: Path, cfg: dict) -> dict:
     if not report["stryker (host)"]:
         hints.append("npm i -D @stryker-mutator/core @stryker-mutator/vitest-runner   (step 6; or the runner for your test framework)")
     if not (report["lake"] and report["charon"] and report["aeneas"]):
-        hints.append("Lean/Aeneas/Charon missing (steps 7-11): see references/toolchain.md (toolchain/install.sh, then source toolchain/env.sh)")
+        hints.append("Lean/Aeneas/Charon missing (steps 7-11): see references/toolchain.md (bash ${CLAUDE_PLUGIN_ROOT}/toolchain/install.sh, then source ${CLAUDE_PLUGIN_ROOT}/toolchain/env.sh)")
     report["hints"] = hints
     return report
 

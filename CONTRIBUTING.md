@@ -11,4 +11,4 @@
   while iterating; run the full profile to confirm.
 - Nested runs use `dontAsk` with an allowlist (`eval/harness/run.py`), never bypassed
   permissions on a developer machine.
-- Toolchain (Lean, Aeneas, Charon): `bash toolchain/install.sh`, then `source toolchain/env.sh`.
+- Toolchain (Lean, Aeneas, Charon): `bash plugin/toolchain/install.sh`, then `source plugin/toolchain/env.sh`.
