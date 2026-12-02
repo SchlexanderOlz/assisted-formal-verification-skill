@@ -192,13 +192,16 @@ def test_html_escapes_in_agent_answers_are_undone():
 
 def test_review_shows_what_is_proven_near_the_top():
     from lpkit.review import proven_section
-    units = [{"name": "u", "statements": [
-        {"name": "Spec.U.narrow", "kind": "property", "proof": {"status": "open"}, "assumes": ["valid ranges"],
+    units = [{"name": "u", "outcomes": [{"id": "O1", "outcome": "bug", "owner_review": True},
+                                        {"id": "O2", "outcome": "both", "owner_review": False}], "statements": [
+        {"name": "Spec.U.narrow", "kind": "property", "proof": {"status": "open"}, "assumes": ["valid ranges"], "outcome": "O1",
          "back_translation": {"text": "Exactly 24 h before: free."}, "not_covered": ["parsing"]},
-        {"name": "Spec.U.full", "kind": "full_functional", "proof": {"status": "proven"}, "assumes": ["valid ranges"],
+        {"name": "Spec.U.full", "kind": "full_functional", "proof": {"status": "proven"}, "assumes": ["valid ranges"], "outcome": "O2",
          "back_translation": {"text": "Every valid input: the fee table."}}]}]
     out = "\n".join(proven_section(units, 14))
     assert out.index("**Full spec:** Every valid input") < out.index("Exactly 24 h")  # full spec first
-    assert "*proven* `full`" in out and "*NOT proven (open item)* `narrow`" in out and "Not covered: parsing" in out
+    assert "Proof: *proven*. Content: code and sources agree (O2). `full`" in out
+    assert "Proof: *NOT proven (open item)*. Content: **needs your review** (fixes a bug! the sources show, O1)" in out
+    assert "Not covered: parsing" in out
     assert out.count("valid ranges") == 1
     assert "nothing is proven yet" in "\n".join(proven_section([{"name": "u", "statements": []}], 6))

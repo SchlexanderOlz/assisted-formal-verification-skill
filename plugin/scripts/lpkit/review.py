@@ -39,6 +39,22 @@ def _sources(cards: list[dict]) -> str:
 
 
 STATUS = {"proven": "proven", "open": "NOT proven (open item)", "failed": "NOT proven", "not_run": "frozen, proof not run yet"}
+# where a statement's content comes from, and whether that needs the owner (by its outcome)
+BASIS = {"both": "code and sources agree", "candidate": "from the sources, the code already does it",
+         "bug": "fixes a bug! the sources show", "gap": "the weaker of two descriptions",
+         "only_current": "the code's behaviour, no source says so"}
+
+
+def _basis(stmt: dict, outcomes: dict) -> str:
+    o = outcomes.get(stmt.get("outcome") or "")
+    if not o:
+        return "basis not recorded"
+    text = BASIS.get(o["outcome"], o["outcome"])
+    if o.get("owner_review"):
+        return f"**needs your review** ({text}, {o['id']})"
+    if o["outcome"] in ("gap", "only_current"):
+        return f"kept as the code does it ({text}, {o['id']})"
+    return f"{text} ({o['id']})"
 
 
 def proven_section(units: list[dict], through_step: object) -> list[str]:
@@ -47,9 +63,12 @@ def proven_section(units: list[dict], through_step: object) -> list[str]:
     if not any(u.get("statements") for u in units):
         return out + [f"No Lean statements in this run (it stopped after step {through_step}). The findings below come "
                       "from the agents and property tests; nothing is proven yet.", ""]
-    out += ["Each line is the frozen Lean statement as an agent that saw only the statement explains it.", ""]
+    out += ["Each line is the frozen Lean statement as an agent that saw only the statement explains it. "
+            "*Proof* says whether Lean checked it; *Content* says where the guarantee comes from and whether "
+            "you need to look at it; *Not covered* is where the guarantee ends.", ""]
     for u in units:
         stmts = sorted(u.get("statements", []), key=lambda s: s.get("kind") != "full_functional")
+        outcomes = {o["id"]: o for o in u.get("outcomes", [])}
         if not stmts:
             continue
         assumes = list(dict.fromkeys(a for s in stmts for a in s.get("assumes") or []))
@@ -58,7 +77,8 @@ def proven_section(units: list[dict], through_step: object) -> list[str]:
         for s in stmts:
             bt = (s.get("back_translation") or {}).get("text") or s.get("summary") or "(no back-translation recorded)"
             status = STATUS.get((s.get("proof") or {}).get("status", "not_run"), (s.get("proof") or {}).get("status"))
-            line = f"- {'**Full spec:** ' if s.get('kind') == 'full_functional' else ''}{' '.join(str(bt).split())} — *{status}* `{str(s.get('name', '')).split('.')[-1]}`"
+            line = (f"- {'**Full spec:** ' if s.get('kind') == 'full_functional' else ''}{' '.join(str(bt).split())}  \n"
+                    f"  Proof: *{status}*. Content: {_basis(s, outcomes)}. `{str(s.get('name', '')).split('.')[-1]}`")
             if s.get("not_covered"):
                 line += f"  \n  Not covered: {'; '.join(s['not_covered'])}"
             out.append(line)
