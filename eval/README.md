@@ -19,6 +19,12 @@ eval/
   runs/                           local run directories (gitignored)
 ```
 
+Fixtures:
+- `booking-core`: the development fixture. Diagnose and improve against it.
+- `invoice-core`: the **hold-out** (different domain, different planted issues). Run it only to
+  confirm that a series of improvements generalises (`run.py --fixture invoice-core`). Never
+  read its ground truth or leak terms while improving the skill.
+
 ## Expected output (ground truth)
 `ground-truth/expected.json` lists the **planted issues** and, for each, which outcome of the
 skill's review counts as right:
