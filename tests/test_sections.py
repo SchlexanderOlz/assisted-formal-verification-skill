@@ -25,6 +25,8 @@ def fee_full_spec : Prop :=
 
 def fee_zero : Prop := fee 0 = 0
 
+def Holds (P : Nat → Prop) : Prop := ∀ p, validInput p → P p
+
 end Spec.Fees
 """
 
@@ -37,6 +39,8 @@ theorem fee_full_spec_holds : Spec.Fees.fee_full_spec := by
   intro p _; exact Nat.div_le_self p 2
 
 theorem fee_zero_holds : _root_.Spec.Fees.fee_zero := rfl
+
+theorem not_free : (!Spec.Fees.isFree 5) = true := by decide
 
 end Bridge.Fees
 """
@@ -127,6 +131,7 @@ def test_move_renames_namespaces_moves_files_and_keeps_the_lock_valid(old_repo, 
     bridge = (lean / "Bridge" / "Billing" / "Fees.lean").read_text()
     assert "import Spec.Billing.Fees.Statements" in bridge and "namespace Bridge.Billing.Fees" in bridge
     assert "_root_.Spec.Billing.Fees.fee_zero" in bridge and "import Generated.Core" in bridge
+    assert "(!Spec.Billing.Fees.isFree 5)" in bridge  # `!` before a name is "not", not part of it
     assert (lean / "Spec.lean").read_text() == "import Spec.Billing.Fees.Statements\n"
     assert (lean / "Bridge.lean").read_text() == "import Bridge.Billing.Fees\n"
     assert 'section = "Billing"' in (root / "verification" / "lean-proof.toml").read_text()
@@ -160,6 +165,19 @@ def test_move_refuses_a_spec_that_differs_from_its_lock_and_undoes_a_failed_one(
     assert spec.check(root, cfg) == [] and 'section = "Billing"' not in (root / "verification" / "lean-proof.toml").read_text()
 
 
+def test_move_is_undone_when_an_old_name_is_left_in_a_form_it_does_not_rename(old_repo):
+    root, cfg = old_repo
+    b = root / "verification" / "lean" / "Bridge" / "Fees.lean"
+    b.write_text(BRIDGE + "-- see Lib.Spec.Fees.fee for the original\n")
+    st = root / "verification" / "lean" / "Spec" / "Fees" / "Statements.lean"
+    before = st.read_text()
+    with pytest.raises(LpError, match=r"the old name is still written in verification/lean/Bridge/Billing/Fees.lean:\d+"):
+        layout.move(root, cfg, None, "fees", "Billing")
+    assert st.read_text() == before and "Spec.Fees" in b.read_text()
+    assert not (root / "verification" / "lean" / "Spec" / "Billing").exists()
+    assert spec.check(root, cfg) == []
+
+
 def test_proof_index_lists_statements_by_section_with_their_tldr(old_repo):
     root, cfg = old_repo
     layout.move(root, cfg, None, "fees", "Billing")
@@ -170,6 +188,9 @@ def test_proof_index_lists_statements_by_section_with_their_tldr(old_repo):
     assert ("| [`fee_full_spec`](lean/Spec/Billing/Fees/Statements.lean#L" in text
             and "(full spec) | The fee is at most the price. | proven |" in text)
     assert "| The fee is at most the price. | **not proven** |" in text  # fee_zero: no clean theorem
+    assert "Holds" not in text  # a predicate the statements use is frozen with them, but claims nothing
+    from lpkit import axioms
+    assert axioms.claims(root, cfg) == ["Spec.Billing.Fees.fee_full_spec", "Spec.Billing.Fees.fee_zero"]
     assert "no proofs yet" in index.render(root, cfg, None)
 
 
@@ -196,3 +217,14 @@ def test_doc_parts_split_the_full_text_from_the_tldr():
     assert full == "For every valid price the fee is at most the price. Not covered: refunds."
     assert index.doc_parts("/-- Old text without a short one. spec-hash: 0123456789ab -/") == (
         "Old text without a short one.", None)
+
+
+def test_claims_are_closed_propositions_and_predicates_are_not():
+    from lpkit.spec import Decl
+    def d(text):
+        return Decl(kind="def", name="X", short="X", file="Spec/A/B/Statements.lean", start=0, end=1, text=text)
+    assert d("def s : Prop :=\n  ∀ x, x = x").is_claim
+    assert d("@[simp] private def s: Prop := True").is_claim
+    assert not d("def P (f : Nat → Prop) : Prop := ∀ n, f n").is_claim and d("def P (f : Nat → Prop) : Prop := True").is_prop
+    assert not d("def P {α : Type} : Prop := True").is_claim
+    assert not d("def n : Nat := 3").is_claim

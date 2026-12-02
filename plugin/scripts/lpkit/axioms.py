@@ -22,7 +22,7 @@ import tempfile
 from pathlib import Path
 
 from .common import die, dump_json, load_json, now_iso
-from .spec import lean_base, lock_path
+from .spec import lean_base, load_spec, lock_path, statement_decls
 
 STANDARD = ("propext", "Classical.choice", "Quot.sound")
 
@@ -164,10 +164,16 @@ def evaluate(rows: list[dict], statements: list[str], claims: list[dict]) -> dic
     }
 
 
+def claims(root: Path, cfg: dict) -> list[str]:
+    """The frozen statements that are claims to prove (not the predicates statements use)."""
+    lock = load_json(lock_path(root, cfg), {}) or {}
+    predicates = {d.name for d in statement_decls(load_spec(root, cfg)) if not d.is_claim}
+    return sorted(n for n in (lock.get("statements") or {}) if n not in predicates)
+
+
 def check(root: Path, cfg: dict, rdir: Path | None = None, timeout: int = 1800) -> dict:
     lean_dir = lean_base(root, cfg)
-    lock = load_json(lock_path(root, cfg), {}) or {}
-    res = evaluate(collect(lean_dir, timeout), sorted((lock.get("statements") or {}).keys()),
+    res = evaluate(collect(lean_dir, timeout), claims(root, cfg),
                    claims_from_run(rdir) if rdir is not None else [])
     res["sources_hash"] = sources_hash(lean_dir)
     if rdir is not None:

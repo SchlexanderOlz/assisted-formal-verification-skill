@@ -220,8 +220,14 @@ def open_item_add(rdir: Path, unit: str, statement: str, attempts: int, reason: 
     return item
 
 
-def ci_install(root: Path, crate: str) -> list[str]:
-    """Vendor the pinned toolchain installer and lp into the host repo and add the proof workflow."""
+LP_CMD = re.compile(r"lp\.py ([a-z-]+(?: [a-z-]+)*(?: --[a-z-]+)*)")
+
+
+def ci_install(root: Path, crate: str, force: bool = False) -> dict:
+    """Vendor the pinned toolchain installer and lp into the host repo and add the proof workflow.
+
+    A workflow the repository already has and changed is kept (its own steps would be lost);
+    the result lists the `lp` checks of the current template it lacks, to add by hand."""
     plugin = Path(__file__).resolve().parents[2]
     written = []
     tc_src = plugin / "toolchain"
@@ -236,10 +242,19 @@ def ci_install(root: Path, crate: str) -> list[str]:
     shutil.copytree(plugin / "scripts", tools, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
     written.append(rel(root, tools))
     wf = root / ".github" / "workflows" / "lean-proof.yml"
-    wf.parent.mkdir(parents=True, exist_ok=True)
-    wf.write_text((plugin / "skills" / "verify" / "templates" / "lean-proof-ci.yml").read_text().replace("__CRATE__", crate), encoding="utf-8")
-    written.append(rel(root, wf))
-    return written
+    template = (plugin / "skills" / "verify" / "templates" / "lean-proof-ci.yml").read_text().replace("__CRATE__", crate)
+    current = wf.read_text(encoding="utf-8") if wf.is_file() else None
+    missing: list[str] = []
+    if current is None or force or current == template:
+        wf.parent.mkdir(parents=True, exist_ok=True)
+        wf.write_text(template, encoding="utf-8")
+        written.append(rel(root, wf))
+        workflow = "written"
+    else:
+        have = set(LP_CMD.findall(current))
+        missing = [f"lp.py {c}" for c in dict.fromkeys(LP_CMD.findall(template)) if c not in have]
+        workflow = "kept (the repository changed it; --force replaces it)"
+    return {"written": written, "workflow": workflow, "missing_lp_checks": missing}
 
 
 def _pinned_versions() -> dict[str, str]:

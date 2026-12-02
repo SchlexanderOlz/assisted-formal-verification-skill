@@ -50,6 +50,7 @@ def main(argv: list[str] | None = None) -> int:
     s = sub.add_parser("ci", help="install the proof CI into the host repo (toolchain pins, lp, workflow)")
     s.add_argument("action", choices=["install"])
     s.add_argument("--crate", required=True, help="name of the pure Rust core crate (also the .llbc name)")
+    s.add_argument("--force", action="store_true", help="replace a lean-proof.yml the repository changed")
 
     s = sub.add_parser("init", help="start a run")
     s.add_argument("--units", default="", help="comma-separated unit names (default: all configured)")
@@ -198,7 +199,11 @@ def main(argv: list[str] | None = None) -> int:
     elif a.cmd == "doctor":
         out(runslib.doctor(root, cfg))
     elif a.cmd == "ci":
-        out({"written": runslib.ci_install(root, a.crate), "owner_todo": "make the `lean-proof / proofs` check required for PRs into the main branches"})
+        res = runslib.ci_install(root, a.crate, a.force)
+        if res["missing_lp_checks"]:
+            res["todo"] = ("add a step for each missing check to .github/workflows/lean-proof.yml, after the "
+                           "`lake build` step, as in the template (templates/lean-proof-ci.yml)")
+        out({**res, "owner_todo": "make the `lean-proof / proofs` check required for PRs into the main branches"})
     elif a.cmd == "init":
         units = [u.strip() for u in a.units.split(",") if u.strip()]
         run_id = runslib.init(root, cfg, units, a.through_step, a.scope, a.careful)

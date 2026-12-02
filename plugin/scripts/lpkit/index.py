@@ -42,7 +42,7 @@ def _cell(text: str) -> str:
 def render(root: Path, cfg: dict, proven: set[str] | None) -> str:
     """The index text. `proven`: statements Lean confirmed; None when no proof could be checked."""
     decls = speclib.load_spec(root, cfg)
-    stmts = speclib.statement_decls(decls)
+    stmts = [d for d in speclib.statement_decls(decls) if d.is_claim]
     locked = (load_json(speclib.lock_path(root, cfg), {}) or {}).get("statements", {})
     here = index_path(root, cfg).parent
     groups: dict[str, dict[str, list]] = {}
@@ -86,8 +86,7 @@ def build(root: Path, cfg: dict) -> str:
     lean = speclib.lean_base(root, cfg)
     if not axiomslib.bridge_modules(lean):
         return render(root, cfg, None)
-    locked = sorted(((load_json(speclib.lock_path(root, cfg), {}) or {}).get("statements") or {}).keys())
-    res = axiomslib.evaluate(axiomslib.collect(lean), locked, [])
+    res = axiomslib.evaluate(axiomslib.collect(lean), axiomslib.claims(root, cfg), [])
     return render(root, cfg, set(res["proven"]))
 
 

@@ -130,8 +130,22 @@ def layout(root: Path, cfg: dict) -> list[dict]:
 
 
 def _token(old: str) -> re.Pattern:
-    """`old` as a whole name or name prefix (`Spec.X` in `Spec.X.foo`, not in `Spec.XY`)."""
-    return re.compile(r"(?:(?<=_root_\.)|(?<![A-Za-z0-9_'!?.]))" + re.escape(old) + r"(?![A-Za-z0-9_'!?])")
+    """`old` as a whole name or name prefix (`Spec.X` in `Spec.X.foo`, not in `Spec.XY` or `A.Spec.X`).
+
+    `!` and `?` belong to a name only after a name character (`get!`); before a name they are
+    operators: `!Spec.X.f` is "not f" and must be renamed."""
+    return re.compile(r"(?:(?<=_root_\.)|(?<![\w'.])(?<![\w'][!?]))" + re.escape(old) + r"(?![\w'!?])")
+
+
+def _leftovers(files: list[Path], olds: list[str], root: Path) -> list[str]:
+    """Any old name still written somewhere after the rename (as a name or name prefix)."""
+    pats = [re.compile(r"(?<![\w'])" + re.escape(old) + r"(?![\w'!?])") for old in olds]
+    hits = []
+    for f in files:
+        for n, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):
+            if any(p.search(line) for p in pats):
+                hits.append(f"{rel(root, f)}:{n}: {line.strip()[:120]}")
+    return hits
 
 
 def _lean_files(lean: Path) -> list[Path]:
@@ -233,6 +247,10 @@ def move(root: Path, cfg: dict, rdir: Path | None, unit: str, section: str) -> d
                 if new_text != text:
                     f.write_text(new_text, encoding="utf-8")
                     changed.append(rel(root, f))
+            left = _leftovers(_lean_files(lean), [old for old, _ in renames], root)
+            if left:
+                raise LpError("the old name is still written in " + "; ".join(left[:5])
+                              + " (a form the rename does not know; move this unit by hand)")
             after = sorted(speclib.compute(root, cfg))
             if after != expected:
                 raise LpError(f"after renaming, the statements are {after[:5]}…, expected {expected[:5]}… "

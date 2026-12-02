@@ -107,7 +107,9 @@ Arguments: `$ARGUMENTS`
    unit's place. Run every command in its `todo` (`lp spec move --run <run> --unit <unit>
    --section <Section>`), choosing `<Section>` where it says so: the domain area the unit
    belongs to (`references/lean-spec.md`), the same for units of one area. Repositories from
-   before sections are migrated this way without asking; `lake build` must pass afterwards.
+   before sections are migrated this way without asking; `lake build` must pass afterwards,
+   and so must the repository's own steps that read `verification/` (each step of its proof
+   workflow, scripts that list or index proofs): update the paths they use in the same change.
    A statement whose doc comment has no `TL;DR:` line yet gets one: step 9 for that statement
    (back-translator, compare, `lp spec stamp … --tldr`).
 
@@ -261,7 +263,9 @@ proven: fix the proof or make it an open item. Run it again after any change to 
 (`lp validate` rejects a stale check). Unproven after the cap → `lp open-item add …` (outside
 the required build) and tell the owner in the review. Then `lp spec index` writes
 `verification/PROOFS.md`: every statement by section, its TL;DR and whether Lean proved it
-(commit it with the proofs; CI checks it is current).
+(commit it with the proofs; CI checks it is current). If the repository already keeps its own
+list of what is proven (made by an earlier run or by hand), keep it working and let the owner
+pick one: `lp next add --what "Keep one list of what is proven: verification/PROOFS.md or <theirs>"`.
 
 **12. Scoped comparison.** Old host core vs Rust (through the binding) on seeded inputs. Every
 difference must fall in an intended-difference region; anything else is an unexplained
@@ -279,7 +283,8 @@ review (and decisions outside the outcomes, such as deployment); mention the kep
 behaviours by count, not one by one. Then `lp assemble --run <run>` (builds `run.json`, computes metrics),
 `lp review --run <run>` (renders `review.md` with your summary on top) and `lp validate --run <run>`.
 If the port exists, `lp ci install --crate <crate>` adds the proof workflow to the host repo
-(spec §9: the owner makes it a required check). Steps only you know about go into the owner's
+(spec §9: the owner makes it a required check). A workflow the repository changed is kept;
+add each check it lists under `missing_lp_checks` as a step of that workflow. Steps only you know about go into the owner's
 list before `lp review`: `lp next add --run <run> --what "…" --where "…" --how "…"` (the pull
 request to review and merge, the check to make required, a toolchain to install).
 `lp spec lock`. Your final chat message: one line with the path of `review.md` (and of

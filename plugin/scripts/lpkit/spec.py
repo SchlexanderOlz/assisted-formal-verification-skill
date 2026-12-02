@@ -51,6 +51,16 @@ class Decl:
         head = strip_comments(self.text).split(":=", 1)[0]
         return self.kind == "def" and re.search(r":\s*Prop\s*$", head.strip()) is not None
 
+    @property
+    def is_claim(self) -> bool:
+        """A closed proposition `def name : Prop`, i.e. something to prove; a `def P (x : α) : Prop`
+        in a statements file is a predicate the statements use (frozen with them, never proven)."""
+        if not self.is_prop:
+            return False
+        head = " ".join(strip_comments(self.text).split(":=", 1)[0].split())
+        head = re.sub(r"^(@\[[^\]]*\]\s*)*((private|protected|noncomputable)\s+)*", "", head)
+        return re.fullmatch(r"def\s+[^\s:({\[]+\s*:\s*Prop", head) is not None
+
 
 def strip_comments(text: str) -> str:
     out = []
