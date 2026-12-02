@@ -1,0 +1,60 @@
+{
+  "fixture": "booking-core",
+  "profile": "quick",
+  "units": "all",
+  "score": 94.8,
+  "components": {
+    "findings": 0.969,
+    "precision": 0.833,
+    "spec": 1.0,
+    "integrity": 1.0
+  },
+  "gates": [],
+  "recall": 0.875,
+  "review_load": 17,
+  "cost": {
+    "usd": 4.725919120000001,
+    "duration_min": 8.3,
+    "turns": 79,
+    "tokens": {
+      "input_tokens": 64,
+      "cache_creation_input_tokens": 118580,
+      "cache_read_input_tokens": 4882150,
+      "output_tokens": 60453
+    },
+    "models": {
+      "claude-opus-5-5": 4.3355,
+      "claude-haiku-5-5": 0.0076,
+      "claude-sonnet-5-5": 0.3829
+    },
+    "subagents": 9
+  },
+  "cost_per_unit_usd": 1.58,
+  "planted": {
+    "P1": 1.0,
+    "P2": 1.0,
+    "P3": 0.75,
+    "P4": 1.0,
+    "P5": 1.0,
+    "P6": 1.0,
+    "P7": 1.0,
+    "P8": 1.0
+  },
+  "description": "baseline 1: skill v0.1 (after smoke-run fixes), quick profile, all units",
+  "harness": {
+    "exit": 0,
+    "wall_min": 11.3,
+    "model": "opus",
+    "budget_usd": 30.0,
+    "permission_mode": "dontAsk",
+    "units": [
+      "findFreeSlots",
+      "cancellationFee",
+      "priceFor"
+    ],
+    "label": "base1",
+    "plugin_commit": "a456b81"
+  },
+  "run_dir": "/var/tmp/lean-proof-eval/runs/booking-core/20261202-112139-quick-base1",
+  "date": "20261202-112139"
+}
