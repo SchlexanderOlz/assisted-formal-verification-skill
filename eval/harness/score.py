@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -45,8 +46,27 @@ BLIND = {"lean-proof:current-behaviour": "current", "lean-proof:intended-behavio
 REVIEW_SECTIONS = ["## Needs your decision", "## Per unit", "## Metrics"]
 
 
-def sh(cmd: list[str], cwd: Path, timeout: int = 900) -> subprocess.CompletedProcess:
-    return subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=timeout)
+def sh(cmd: list[str], cwd: Path, timeout: int = 900, env: dict | None = None) -> subprocess.CompletedProcess:
+    return subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=timeout, env=env)
+
+
+def toolchain_env() -> dict[str, str]:
+    """os.environ plus the pinned proof toolchain (plugin/toolchain/env.sh), without CI.
+
+    Lake's Mathlib cache refuses some operations when CI is set, so it is dropped like in the
+    skill's own `env -u CI lake …` calls.
+    """
+    env = dict(os.environ)
+    script = PLUGIN / "toolchain" / "env.sh"
+    if script.is_file():
+        out = subprocess.run(["bash", "-c", f"source '{script}' >/dev/null 2>&1; env -0"], capture_output=True, text=True)
+        if out.returncode == 0:
+            for item in out.stdout.split("\0"):
+                if "=" in item:
+                    k, v = item.split("=", 1)
+                    env[k] = v
+    env.pop("CI", None)
+    return env
 
 
 def load_run(ws: Path) -> tuple[dict | None, Path | None, list[str]]:
@@ -319,8 +339,9 @@ def verification(ws: Path, run: dict) -> tuple[float, dict]:
     rate = m.get("proof_rate") or 0.0
     lean_dir = ws / "verification" / "lean"
     build = None
-    if lean_dir.is_dir() and shutil.which("lake"):
-        proc = sh(["lake", "build"], lean_dir, timeout=3600)
+    env = toolchain_env()
+    if lean_dir.is_dir() and shutil.which("lake", path=env.get("PATH")):
+        proc = sh(["lake", "build"], lean_dir, timeout=3600, env=env)
         build = proc.returncode == 0
     value = 0.5 * cov + 0.3 * rate + 0.2 * (build if build is not None else (cov > 0))
     return value, {"full_spec_coverage": cov, "proof_rate": rate, "lake_build": build}
