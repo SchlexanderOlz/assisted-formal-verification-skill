@@ -64,8 +64,8 @@ def question_text(o: dict) -> str:
     """What the owner is asked, in one line."""
     q = o.get("question")
     if q:
-        return (f"{q.get('aspect')}: the code does {_one_line(q.get('current'), 160)}; an independent reading "
-                f"of the sources assumed {_one_line(q.get('intended'), 160)}. Keep the code's way or change it?")
+        return (f"{_one_line(q.get('aspect'), 120)}. The code: {_one_line(q.get('current'), 160)}. An independent reading "
+                f"of your sources: {_one_line(q.get('intended'), 160)}. No source decides: keep the code's way, or change it?")
     if o.get("outcome") == "unknown":
         why = "Agent 2 expected this without a source" if o.get("inferred") else "a rule from the sources that can't be checked here"
         return f"{_one_line(o.get('summary'))} ({why}). Should it hold?"
@@ -88,9 +88,10 @@ def compute(run: dict, rdir: Path) -> dict:
 
     bugs = [(u, g) for u in units for g in review_groups(u.get("outcomes", [])) if g[0]["outcome"] == "bug"
             and (u["name"], g[0]["id"]) not in answered]
-    if bugs:
+
+    def bug_items(rows: list) -> list[str]:
         items = []
-        for u, g in bugs:
+        for u, g in rows:
             o = g[0]
             line = f"`{u['name']}:{o['id']}` {_one_line(o.get('summary'))}"
             if o.get("counterexample") is not None:
@@ -98,11 +99,25 @@ def compute(run: dict, rdir: Path) -> dict:
             if len(g) > 1:
                 line += f" Same cause breaks {len(g) - 1} more rule(s)."
             items.append(line)
-        steps.append({"what": f"Fix {_plural(len(bugs), 'bug')}: the code contradicts what your sources say.",
+        return items
+
+    # after the switch-over the host runs the proven Rust core, which already does what the sources say
+    switched = {u["name"] for u in units if (u.get("switch_over") or {}).get("done")}
+    open_bugs = [(u, g) for u, g in bugs if u["name"] not in switched]
+    fixed_bugs = [(u, g) for u, g in bugs if u["name"] in switched]
+    if open_bugs:
+        steps.append({"what": f"Fix {_plural(len(open_bugs), 'bug')}: the code contradicts what your sources say.",
                       "where": "review.md, “bug!”",
                       "how": "Fix the code; the proven statement already says what is intended. If the code is right "
                              "and the source is outdated, answer `<unit>:<id> keep` instead.",
-                      "items": items})
+                      "items": bug_items(open_bugs)})
+    if fixed_bugs:
+        steps.append({"what": f"Check {_plural(len(fixed_bugs), 'bug fix', 'bug fixes')}: the code contradicted your "
+                              "sources, and now runs the proven Rust core, which does what they say.",
+                      "where": "review.md, “bug!”, and the switch-over in the diff",
+                      "how": "Make sure the new behaviour is what you want (the counterexample shows the old one). "
+                             "If the old behaviour was right and the source is outdated, answer `<unit>:<id> keep`.",
+                      "items": bug_items(fixed_bugs)})
 
     asks = [(u, g[0]) for u in units for g in review_groups(u.get("outcomes", [])) if g[0]["outcome"] != "bug"
             and (u["name"], g[0]["id"]) not in answered]
@@ -167,7 +182,7 @@ def compute(run: dict, rdir: Path) -> dict:
                 status = (s.get("proof") or {}).get("status")
                 tail = "" if status == "proven" and (s.get("proof") or {}).get("axioms_ok") is not False else " (not proven)"
                 reads.append(f"{u['name']} `{_short(s.get('name'))}`: {_one_line(text)}{tail}"
-                             + (" (tied to a question above)" if need else ""))
+                             + (" (depends on an item above)" if need else ""))
     if reads:
         steps.append({"what": f"Read what the proofs guarantee: {_plural(len(reads), 'sentence')}.",
                       "where": "verification/PROOFS.md (all statements by section), or review.md, “What is proven”",
@@ -227,7 +242,13 @@ def decision_add(root: Path, rdir: Path | None, unit: str, outcome: str, answer:
     title = " ".join((title or f"{unit}: {_one_line(topic, 80)}").split())
     today = _dt.date.today().isoformat()
     lead = f"For {q['aspect']}, " if q.get("aspect") else ""
-    if answer == "keep":
+    if answer == "keep" and (o or {}).get("outcome") == "bug":
+        cex = (o or {}).get("counterexample")
+        body = (f"the rule “{_one_line(o.get('summary'), 400)}” does not apply here; what the code did before is "
+                "intended" + (f", e.g. {_fmt(cex, 300)}" if cex is not None else "") + ".")
+        if text.strip():
+            body += f"\n\n{text.strip()}"
+    elif answer == "keep":
         rule = q.get("current") or (o or {}).get("summary") or text
         body = f"{lead}keep what the code does: {_one_line(rule, 600)}"
         if text.strip() and text.strip() != rule:

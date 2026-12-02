@@ -36,7 +36,8 @@ def test_an_unsourced_full_spec_difference_is_asked_once_as_a_question():
     assert qs[0]["question"] == {"aspect": "grid origin", "current": "from the opening hour", "intended": "from midnight"}
     assert qs[0]["cards"] == ["C1", "I1"] and qs[0]["frozen"]
     assert not [o for o in res if o.get("assumed")]  # the assumed item behind it is not asked a second time
-    assert "grid origin: the code does from the opening hour; an independent reading" in nextsteps.question_text(qs[0])
+    assert nextsteps.question_text(qs[0]) == ("grid origin. The code: from the opening hour. An independent reading of your "
+                                              "sources: from midnight. No source decides: keep the code's way, or change it?")
 
 
 def _run(tmp_path):
@@ -84,10 +85,10 @@ def test_next_steps_put_bugs_first_then_questions_then_what_to_read(tmp_path):
                      "Read what the proofs guarantee: 1 sentence.",
                      "Merge the pull request."]
     assert plan["steps"][0]["items"] == ['`fees:O1` When late: half the price Counterexample: `{"minutes": 90}`.']
-    assert plan["steps"][1]["items"][0].startswith("`fees:O2` rounding: the code does rounds down; an independent")
+    assert plan["steps"][1]["items"][0].startswith("`fees:O2` rounding. The code: rounds down. An independent")
     # what to read: the full spec, in one sentence each, flagged when a question above touches it
     assert plan["steps"][5]["items"] == ["fees `fee_full_spec`: The fee follows the cancellation table for every valid "
-                                         "booking. (tied to a question above)"]
+                                         "booking. (depends on an item above)"]
     text = "\n".join(nextsteps.render(plan))
     assert text.startswith("## Your next steps\n\n1. **Fix 1 bug: the code contradicts what your sources say.** Where:")
     assert "7. **Merge the pull request.** Where: PR #7. Review the diff and merge it." in text
@@ -129,7 +130,7 @@ def test_review_starts_with_the_next_steps_and_shows_questions_and_tldrs(tmp_pat
     text = review.render(rdir)
     assert text.index("## Your next steps") < text.index("## What is proven, in plain words") < text.index("## Needs your decision")
     assert "### Open questions — choices no source makes (1)" in text
-    assert "- **fees** `O2` — rounding: the code does rounds down; an independent reading" in text
+    assert "- **fees** `O2` — rounding. The code: rounds down. An independent reading" in text
     assert "### Current behaviour, not confirmed as intended" not in text  # focused: no empty section
     assert ("For every valid price and time, the fee follows the table. Not covered: refunds.  \n"
             "  **TL;DR:** The fee follows the cancellation table for every valid booking.  \n  Proof: *proven*") in text
@@ -154,3 +155,19 @@ def test_lp_next_and_decision_commands(tmp_path):
     printed = lp("review")
     assert printed.startswith("wrote .lean-proof/runs/r1/review.md\n\n## Your next steps")
     assert "Answer 1 question" not in printed
+
+
+def test_after_the_switch_over_a_bug_is_checked_not_fixed(tmp_path):
+    rdir, run = _run(tmp_path)
+    run["units"][0]["switch_over"] = {"done": True, "details": "host calls the Rust core"}
+    plan = nextsteps.compute(run, rdir)
+    first = plan["steps"][0]
+    assert first["what"] == ("Check 1 bug fix: the code contradicted your sources, and now runs the proven Rust core, "
+                             "which does what they say.")
+    assert first["items"][0].startswith("`fees:O1` When late: half the price")
+    assert not any(s["what"].startswith("Fix") for s in plan["steps"])
+    # "keep" on a bug: the sourced rule does not apply, the old behaviour was intended
+    rec = nextsteps.decision_add(tmp_path, rdir, "fees", "O1", "keep")
+    text = (tmp_path / rec["decision"]).read_text()
+    assert ('The rule “When late: half the price” does not apply here; what the code did before is intended, '
+            'e.g. {"minutes": 90}.') in text

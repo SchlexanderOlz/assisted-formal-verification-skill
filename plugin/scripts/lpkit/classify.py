@@ -170,8 +170,8 @@ def classify(unit: str, current: list[dict], intended: list[dict], matching: dic
     full_cards = [c for c, card in cur.items() if card.get("full_spec")] + [i for i, card in inten.items() if card.get("full_spec")]
     for d in open_diffs:
         aspect = " ".join(str(d.get("aspect") or "").split()) or "an aspect of the full spec"
-        add("only_current", full_cards, {"then": f"{aspect}: the code does this: {d.get('current')}. No source decides; "
-                                                  f"an independent reading assumed: {d.get('intended')}."},
+        add("only_current", full_cards, {"then": f"{aspect}. The code: {d.get('current')}. An independent reading of the "
+                                                  f"sources: {d.get('intended')}. No source decides."},
             question={"aspect": aspect, "current": d.get("current"), "intended": d.get("intended")},
             label="open question: no source decides", note=QUESTION)
 
