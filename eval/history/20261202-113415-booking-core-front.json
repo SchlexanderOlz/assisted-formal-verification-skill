@@ -1,0 +1,60 @@
+{
+  "fixture": "booking-core",
+  "profile": "front",
+  "units": "all",
+  "score": 100.0,
+  "components": {
+    "findings": 1.0,
+    "precision": 1.0,
+    "spec": 1.0,
+    "integrity": 1.0
+  },
+  "gates": [],
+  "recall": 1.0,
+  "review_load": 24,
+  "cost": {
+    "usd": 11.433323265000006,
+    "duration_min": 25.7,
+    "turns": 279,
+    "tokens": {
+      "input_tokens": 220,
+      "cache_creation_input_tokens": 419443,
+      "cache_read_input_tokens": 16574083,
+      "output_tokens": 174353
+    },
+    "models": {
+      "claude-opus-5-5": 10.4579,
+      "claude-haiku-5-5": 0.0075,
+      "claude-sonnet-5-5": 0.9679
+    },
+    "subagents": 30
+  },
+  "cost_per_unit_usd": 3.81,
+  "planted": {
+    "P1": 1.0,
+    "P2": 1.0,
+    "P3": 1.0,
+    "P4": 1.0,
+    "P5": 1.0,
+    "P6": 1.0,
+    "P7": 1.0,
+    "P8": 1.0
+  },
+  "description": "front baseline 1: skill v0.1 (same plugin as quick baseline 1), steps 0-9, all units",
+  "harness": {
+    "exit": 0,
+    "wall_min": 25.8,
+    "model": "opus",
+    "budget_usd": 40.0,
+    "permission_mode": "dontAsk",
+    "units": [
+      "findFreeSlots",
+      "cancellationFee",
+      "priceFor"
+    ],
+    "label": "front1",
+    "plugin_commit": "2f61319"
+  },
+  "run_dir": "/var/tmp/lean-proof-eval/runs/booking-core/20261202-113415-front-front1",
+  "date": "20261202-113415"
+}

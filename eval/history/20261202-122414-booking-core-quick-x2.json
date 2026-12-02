@@ -1,0 +1,64 @@
+{
+  "fixture": "booking-core",
+  "profile": "quick",
+  "runs": 2,
+  "score": 99.05,
+  "components": {
+    "findings": 0.9845,
+    "precision": 1.0,
+    "spec": 1.0,
+    "integrity": 1.0
+  },
+  "stability": 0.875,
+  "planted": {
+    "P1": [
+      1.0,
+      1.0
+    ],
+    "P2": [
+      1.0,
+      1.0
+    ],
+    "P3": [
+      1.0,
+      1.0
+    ],
+    "P4": [
+      1.0,
+      1.0
+    ],
+    "P5": [
+      1.0,
+      1.0
+    ],
+    "P6": [
+      1.0,
+      1.0
+    ],
+    "P7": [
+      0.75,
+      1.0
+    ],
+    "P8": [
+      1.0,
+      1.0
+    ]
+  },
+  "gates": [],
+  "verdict": "MERGE-READY",
+  "reasons": [],
+  "cost": {
+    "median_usd": 5.34,
+    "total_usd": 10.67,
+    "median_min": 12.9,
+    "median_review_load": 9.0
+  },
+  "harness_hash": "06ffb9a0030d2098",
+  "plugin_commit": "c460301",
+  "description": "repo scope + step S (c460301), new harness (verdict, sandbox note, watchdog)",
+  "run_dirs": [
+    "/var/tmp/lean-proof-eval/runs/booking-core/20261202-121111-quick-scope1-r1",
+    "/var/tmp/lean-proof-eval/runs/booking-core/20261202-121111-quick-scope1-r2"
+  ],
+  "date": "20261202-122414"
+}
