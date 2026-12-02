@@ -1,0 +1,46 @@
+{
+  "fixture": "booking-core",
+  "profile": "full",
+  "runs": 2,
+  "score": 100.0,
+  "components": {
+    "findings": 1.0,
+    "precision": 1.0,
+    "spec": 1.0,
+    "integrity": 1.0,
+    "verification": 1.0,
+    "behaviour": 1.0
+  },
+  "stability": 1.0,
+  "planted": {
+    "P5": [
+      1.0,
+      1.0
+    ],
+    "P6": [
+      1.0,
+      1.0
+    ],
+    "P7": [
+      1.0,
+      1.0
+    ]
+  },
+  "gates": [],
+  "verdict": "MERGE-READY",
+  "reasons": [],
+  "cost": {
+    "median_usd": 6.42,
+    "total_usd": 12.84,
+    "median_min": 19.3,
+    "median_review_load": 3.0
+  },
+  "harness_hash": "44abfb402b034781",
+  "plugin_commit": "afb0b03",
+  "description": "axioms1: Lean's axiom check (lp spec axioms) and precondition coverage (step 8 valid per input, binding rejects NaN/fractions/out-of-range, step 12 out_of_range), ADR 25-26; full profile, unit cancellationFee",
+  "run_dirs": [
+    "/var/tmp/lean-proof-eval/runs/booking-core/20261202-182612-full-axioms1-r1",
+    "/var/tmp/lean-proof-eval/runs/booking-core/20261202-182612-full-axioms1-r2"
+  ],
+  "date": "20261202-190518"
+}
