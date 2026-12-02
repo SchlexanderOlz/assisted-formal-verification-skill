@@ -17,10 +17,14 @@ property tests, e.g. `.lean-proof/runs/<run>/units/<unit>/stryker.config.json`:
   "reporters": ["json", "clear-text"],
   "jsonReporter": { "fileName": ".lean-proof/runs/<run>/units/<unit>/stryker.json" },
   "coverageAnalysis": "perTest",
-  "tempDirName": ".stryker-tmp"
+  "tempDirName": ".stryker-tmp",
+  "ignorePatterns": ["verification", "/.lean-proof/runs/*/units/*/packages", "/.lean-proof/runs/*/units/*/*.lp-test.ts"]
 }
 ```
 with a vitest config whose `test.include` is only `test/lean-proof/<unit>.props.test.ts`.
+Stryker copies the whole repository into its sandbox: `ignorePatterns` keeps out the Lean and
+Rust builds and the agents' packages (their stripped code views are not valid source). The
+run's own unit directory stays in, since the vitest config and the report live there.
 Run `npx stryker run <config>` from the repo root. If the config format changed in the installed
 Stryker version, check `npx stryker --help` and its docs; keep the three essentials: mutate
 only the line range, run only the property tests, write the JSON report.
