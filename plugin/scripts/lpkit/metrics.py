@@ -1,0 +1,51 @@
+"""Run metrics (spec §11). Cost is filled in by whoever can measure it (e.g. the eval harness)."""
+from __future__ import annotations
+
+from collections import Counter
+
+
+def compute(units: list[dict], sorry_hits: list[str], open_items: list[dict]) -> dict:
+    outcome_counts: Counter[str] = Counter()
+    cards_total = 0
+    matched: set[tuple[str, str]] = set()
+    statements = []
+    entry = [u for u in units if u.get("kind") == "entry"]
+    full_proven = 0
+    mutation = {}
+    review_load = {}
+    for u in units:
+        for o in u.get("outcomes", []):
+            outcome_counts[o["outcome"]] += 1
+        cards = u.get("cards", {})
+        cards_total += len(cards.get("current", [])) + len(cards.get("intended", []))
+        for r in u.get("matching", {}).get("relations", []):
+            if r.get("relation") == "match":
+                matched.add((u["name"], r["current"]))
+                matched.add((u["name"], r["intended"]))
+        stmts = u.get("statements", [])
+        statements += stmts
+        if u.get("kind") == "entry" and any(
+            s.get("kind") == "full_functional" and (s.get("proof") or {}).get("status") == "proven" for s in stmts
+        ):
+            full_proven += 1
+        if u.get("mutation"):
+            mutation[u["name"]] = u["mutation"].get("score")
+        owner = sum(1 for o in u.get("outcomes", []) if o.get("owner_review"))
+        owner += len(u.get("source_conflicts", []))
+        owner += sum(1 for i in open_items if i.get("unit") == u["name"])
+        owner += len((u.get("port") or {}).get("unexplained_differences", []))
+        review_load[u["name"]] = owner
+    proven = sum(1 for s in statements if (s.get("proof") or {}).get("status") == "proven")
+    return {
+        "agreement_rate": round(len(matched) / cards_total, 4) if cards_total else None,
+        "outcome_counts": dict(sorted(outcome_counts.items())),
+        "statements": len(statements),
+        "proven": proven,
+        "proof_rate": round(proven / len(statements), 4) if statements else None,
+        "sorry_count": len(sorry_hits),
+        "full_spec_coverage": round(full_proven / len(entry), 4) if entry else None,
+        "mutation_score": mutation,
+        "open_items": len(open_items),
+        "owner_review_load": review_load,
+        "cost": None,
+    }

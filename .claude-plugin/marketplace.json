@@ -1,0 +1,11 @@
+{
+  "name": "assisted-formal-verification",
+  "owner": { "name": "Alexander Scholz" },
+  "plugins": [
+    {
+      "name": "lean-proof",
+      "source": "./plugin",
+      "description": "Two blind agents decide what to prove; pure Rust core; Lean 4 proofs via Charon + Aeneas."
+    }
+  ]
+}

@@ -1,0 +1,172 @@
+#!/usr/bin/env python3
+"""PreToolUse guard of the lean-proof plugin.
+
+1. Blindness: the blind role agents may read only inside their own package directory
+   (.lean-proof/runs/<run>/units/<unit>/packages/<role>/...). The context scout may read code
+   but not the configured intent sources.
+2. Layer rules (every agent, including the main session): the generated Lean layer is never
+   edited by hand; the spec layer is editable only while `.lean-proof/spec-unlocked` exists,
+   otherwise the edit is put to the owner ("ask").
+
+Silent exit 0 = allow. Decisions are printed as hookSpecificOutput JSON.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import sys
+
+BLIND_ROLES = {
+    "current-behaviour": "current",
+    "intended-behaviour": "intended",
+    "back-translator": "backtranslate",
+}
+SCOUT = "context-scout"
+DEFAULT_INTENT = ["docs", "vault", "decisions", "rules", "legal", "site", "README.md", "CLAUDE.md", "AGENTS.md"]
+FILE_TOOLS = {"Read": "file_path", "Edit": "file_path", "Write": "file_path", "MultiEdit": "file_path", "NotebookEdit": "notebook_path"}
+WRITE_TOOLS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
+
+
+def decide(decision: str, reason: str) -> None:
+    print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": decision, "permissionDecisionReason": reason}}))
+    sys.exit(0)
+
+
+def role_of(agent_type: str) -> str:
+    name = agent_type.split(":")[-1] if agent_type else ""
+    if name in BLIND_ROLES:
+        return BLIND_ROLES[name]
+    if name == SCOUT:
+        return "scout"
+    return ""
+
+
+def find_root(cwd: str) -> str:
+    d = os.path.realpath(cwd)
+    while True:
+        if os.path.isfile(os.path.join(d, "verification", "lean-proof.toml")) or os.path.isdir(os.path.join(d, ".lean-proof")):
+            return d
+        parent = os.path.dirname(d)
+        if parent == d:
+            return os.path.realpath(cwd)
+        d = parent
+
+
+def intent_sources(root: str) -> list[str]:
+    path = os.path.join(root, "verification", "lean-proof.toml")
+    try:
+        import tomllib
+
+        with open(path, "rb") as fh:
+            cfg = tomllib.load(fh)
+        sources = cfg.get("intent", {}).get("sources")
+        if sources:
+            return list(sources) + ["README.md", "CLAUDE.md", "AGENTS.md"]
+    except Exception:
+        pass
+    return DEFAULT_INTENT
+
+
+def resolve(cwd: str, p: str) -> str:
+    return os.path.realpath(os.path.join(cwd, os.path.expanduser(p)))
+
+
+def in_package(path: str, role: str) -> bool:
+    return re.search(rf"/\.lean-proof/runs/[^/]+/units/[^/]+/packages/{role}(/|$)", path) is not None
+
+
+def target_paths(tool: str, inp: dict, cwd: str) -> list[str]:
+    if tool in FILE_TOOLS:
+        p = inp.get(FILE_TOOLS[tool])
+        return [resolve(cwd, p)] if p else []
+    if tool in ("Grep", "Glob"):
+        paths = [resolve(cwd, inp.get("path") or ".")]
+        pattern = inp.get("pattern") or ""
+        if tool == "Glob" and (pattern.startswith("/") or pattern.startswith("~")):
+            paths.append(resolve(cwd, pattern))
+        return paths
+    return []
+
+
+def check_blind(role: str, tool: str, inp: dict, cwd: str) -> None:
+    if tool in ("Bash", "WebSearch") or tool in WRITE_TOOLS:
+        decide("deny", f"lean-proof: the {role} agent is read-only and blind; use Read/Grep/Glob inside your package directory.")
+    if tool == "WebFetch":
+        if role == "intended":
+            return
+        decide("deny", f"lean-proof: the {role} agent may not use the web.")
+    if tool == "Glob" and ".." in (inp.get("pattern") or ""):
+        decide("deny", "lean-proof: glob patterns must stay inside your package directory.")
+    for p in target_paths(tool, inp, cwd):
+        if not in_package(p, role):
+            decide("deny", f"lean-proof: blind agent ({role}) may only read inside its package directory (.lean-proof/runs/<run>/units/<unit>/packages/{role}/). Pass that path explicitly. Blocked: {p}")
+
+
+def check_scout(tool: str, inp: dict, cwd: str) -> None:
+    root = find_root(cwd)
+    if tool in WRITE_TOOLS or tool in ("Bash", "WebFetch", "WebSearch"):
+        decide("deny", "lean-proof: the context scout is read-only and works on code only.")
+    sources = intent_sources(root)
+    for p in target_paths(tool, inp, cwd):
+        for src in sources:
+            full = os.path.realpath(os.path.join(root, src))
+            if p == full or p.startswith(full + os.sep):
+                decide("deny", f"lean-proof: the context scout never reads intent sources ({src}).")
+            # a content search above an intent source would return lines from it
+            if tool == "Grep" and os.path.exists(full) and (full.startswith(p.rstrip(os.sep) + os.sep)):
+                decide("deny", f"lean-proof: search code directories only (e.g. src/, lib/, test/); {p} contains intent sources ({', '.join(sources)}).")
+        if in_package(p, "intended") or in_package(p, "current"):
+            decide("deny", "lean-proof: the context scout does not read packages.")
+
+
+def layer_of(path: str) -> str:
+    m = re.search(r"/verification/lean/(.+)$", path)
+    if not m:
+        return ""
+    rel = "/" + m.group(1)
+    if "/Generated/" in rel or rel.endswith("/Generated"):
+        return "generated"
+    if "/Spec/" in rel:
+        return "spec"
+    return ""
+
+
+def check_layers(tool: str, inp: dict, cwd: str) -> None:
+    root = find_root(cwd)
+    unlocked = os.path.exists(os.path.join(root, ".lean-proof", "spec-unlocked"))
+    if tool in WRITE_TOOLS:
+        for p in target_paths(tool, inp, cwd):
+            layer = layer_of(p)
+            if layer == "generated":
+                decide("deny", "lean-proof: the generated layer is Aeneas output; regenerate it with charon + aeneas, never edit it by hand.")
+            if layer == "spec" and not unlocked:
+                decide("ask", "lean-proof: this changes the frozen spec layer. The owner must approve spec changes (spec §8).")
+    if tool == "Bash":
+        cmd = inp.get("command") or ""
+        writes = re.search(r"(>|\btee\b|\bsed\s+-i|\bmv\b|\bcp\b|\brm\b|\bperl\s+-pi)", cmd)
+        if writes and re.search(r"verification/lean/[^\s'\"]*/Spec/", cmd) and not unlocked:
+            decide("ask", "lean-proof: this shell command may change the frozen spec layer. The owner must approve spec changes.")
+        if writes and re.search(r"verification/lean/[^\s'\"]*/Generated/", cmd) and not re.search(r"\baeneas\b|\bcharon\b", cmd):
+            decide("deny", "lean-proof: the generated layer is Aeneas output; regenerate it, never edit it by hand.")
+
+
+def main() -> None:
+    try:
+        data = json.load(sys.stdin)
+    except Exception:
+        sys.exit(0)
+    tool = data.get("tool_name") or ""
+    inp = data.get("tool_input") or {}
+    cwd = data.get("cwd") or os.getcwd()
+    role = role_of(data.get("agent_type") or "")
+    if role in ("current", "intended", "backtranslate"):
+        check_blind(role, tool, inp, cwd)
+    elif role == "scout":
+        check_scout(tool, inp, cwd)
+    check_layers(tool, inp, cwd)
+    sys.exit(0)
+
+
+if __name__ == "__main__":
+    main()

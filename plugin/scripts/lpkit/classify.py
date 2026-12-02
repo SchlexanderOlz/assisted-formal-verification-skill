@@ -1,0 +1,132 @@
+"""Outcome classification: the fixed decision table of spec §6.
+
+Inputs (per unit): cards.current.json, cards.intended.json, matching.json, props.json (optional).
+Output: outcomes.json, a list of outcome records. Without props.json, intended-only cards that
+are testable stay `pending` (provisional classification right after matching).
+"""
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+from .common import die, dump_json, load_json
+from .schema import validate_cards, validate_matching, validate_props
+
+# outcomes whose card(s) are frozen and proven
+FROZEN = {"both", "gap", "only_current", "bug", "candidate"}
+# outcomes the owner has to look at
+OWNER = {"only_current", "gap", "bug", "unknown", "unwanted"}
+
+
+def _text(card: dict) -> str:
+    when = str(card.get("when", "")).strip()
+    then = str(card.get("then", "")).strip()
+    return f"When {when}: {then}" if when else then
+
+
+def load_unit_inputs(udir: Path) -> tuple[list[dict], list[dict], dict, dict | None]:
+    cur_doc = load_json(udir / "cards.current.json")
+    int_doc = load_json(udir / "cards.intended.json")
+    problems = validate_cards(cur_doc, "current") + validate_cards(int_doc, "intended")
+    if problems:
+        die("invalid cards:\n  " + "\n  ".join(problems))
+    current, intended = cur_doc["cards"], int_doc["cards"]
+    matching = load_json(udir / "matching.json")
+    problems = validate_matching(matching, {c["id"] for c in current}, {c["id"] for c in intended})
+    if problems:
+        die("invalid matching.json:\n  " + "\n  ".join(problems))
+    props = load_json(udir / "props.json", None)
+    if props is not None:
+        problems = validate_props(props, {c["id"] for c in current} | {c["id"] for c in intended})
+        if problems:
+            die("invalid props.json:\n  " + "\n  ".join(problems))
+    return current, intended, matching, props
+
+
+def classify(unit: str, current: list[dict], intended: list[dict], matching: dict, props: dict | None) -> list[dict]:
+    cur = {c["id"]: c for c in current}
+    inten = {c["id"]: c for c in intended}
+    results = {r["card"]: r for r in (props or {}).get("results", [])}
+    checks = {c["card"]: c for c in matching.get("intended_checks", [])}
+    superseded = {s["card"]: s for s in matching.get("superseded", [])}
+
+    def failed(card_id: str) -> dict | None:
+        r = results.get(card_id)
+        return r if r and r.get("status") == "fail" else None
+
+    outcomes: list[dict] = []
+    seen: set[tuple[str, tuple[str, ...]]] = set()
+
+    def add(outcome: str, cards: list[str], primary: dict, **extra: Any) -> None:
+        key = (outcome, tuple(sorted(cards)))
+        if key in seen:
+            return
+        seen.add(key)
+        rec = {
+            "id": f"O{len(outcomes) + 1}",
+            "unit": unit,
+            "outcome": outcome,
+            "cards": cards,
+            "summary": _text(primary),
+            "full_spec": bool(primary.get("full_spec")),
+            "frozen": outcome in FROZEN,
+            "owner_review": outcome in OWNER,
+        }
+        rec.update({k: v for k, v in extra.items() if v is not None})
+        outcomes.append(rec)
+
+    related_cur: set[str] = set()
+    related_int: set[str] = set()
+    for r in matching.get("relations", []):
+        c, i, rel = r["current"], r["intended"], r["relation"]
+        related_cur.add(c)
+        related_int.add(i)
+        fail = failed(i)
+        if rel == "match":
+            if fail:
+                add("bug", [i, c], inten[i], counterexample=fail.get("counterexample"), host_replay=fail.get("host_replay"),
+                    note=f"agreed card violated by the host: Agent 1 card {c} was wrong")
+            else:
+                add("both", [c, i], inten[i])
+        elif rel == "current_stronger":
+            add("gap", [c, i], inten[i], prove=i, note=r.get("note") or f"{c} (current) is stronger than {i} (intended); the weaker one is proven")
+        elif rel == "intended_stronger":
+            if fail:
+                add("bug", [i, c], inten[i], counterexample=fail.get("counterexample"), host_replay=fail.get("host_replay"),
+                    note=f"intended card {i} is stronger than {c} and the host violates it")
+            else:
+                add("gap", [c, i], cur[c], prove=c, note=r.get("note") or f"{i} (intended) is stronger than {c} (current); the weaker one is proven")
+
+    for cid, card in cur.items():
+        if cid in related_cur:
+            continue
+        if cid in superseded:
+            add("superseded", [cid], card, by=superseded[cid].get("by"), note=superseded[cid].get("reason"))
+        else:
+            add("only_current", [cid], card, label="current behaviour, not confirmed as intended")
+
+    for iid, card in inten.items():
+        if iid in related_int:
+            continue
+        chk = checks.get(iid, {})
+        res = results.get(iid)
+        if chk.get("contradicts"):
+            add("unwanted", [iid], card, source=chk["contradicts"], note=chk.get("reason"))
+        elif res and res.get("status") == "fail":
+            add("bug", [iid], card, counterexample=res.get("counterexample"), host_replay=res.get("host_replay"))
+        elif chk.get("testable") is False or (res and res.get("status") == "untestable"):
+            add("unknown", [iid], card, note=chk.get("reason"))
+        elif res and res.get("status") == "pass":
+            add("candidate", [iid], card)
+        elif res and res.get("status") == "error":
+            add("unknown", [iid], card, note=f"property test errored: {res.get('error', '')}".strip())
+        else:
+            add("pending", [iid], card, note="no property-test result yet")
+    return outcomes
+
+
+def run_classify(udir: Path, unit: str) -> list[dict]:
+    current, intended, matching, props = load_unit_inputs(udir)
+    outcomes = classify(unit, current, intended, matching, props)
+    dump_json(udir / "outcomes.json", outcomes)
+    return outcomes

@@ -1,0 +1,313 @@
+"""Spec layer: parsing of Lean declarations, statement hashes, the lock file, doc-comment stamps.
+
+Conventions (references/lean-spec.md):
+- spec layer = <lean_dir>/<lean_lib>/Spec/**.lean
+- statements are `def <name> … : Prop := …` in files named Statements.lean
+- executable definitions live next to them (Defs.lean); no `variable` declarations
+- a statement's hash covers its own text plus the text of every spec-layer declaration it
+  uses, transitively (comments and whitespace do not count)
+- the doc comment above a statement carries `spec-hash: <first 12 hex digits>`
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from .common import die, dump_json, load_json, now_iso, rel
+
+DECL_RE = re.compile(
+    r"^(?:@\[[^\]]*\]\s*)?(?:(?:private|protected|noncomputable|partial|unsafe|nonrec)\s+)*"
+    r"(def|theorem|lemma|abbrev|structure|inductive|instance|class|opaque|axiom)\b\s*([^\s:(\[{]*)"
+)
+NS_RE = re.compile(r"^(namespace|section|end)\b\s*([^\s]*)")
+IDENT_RE = re.compile(r"[A-Za-z_À-ɏͰ-Ͽ][A-Za-z0-9_'!?.À-ɏͰ-Ͽ₀-₉]*")
+HASH_TAG_RE = re.compile(r"spec-hash:\s*([0-9a-f]{12})")
+
+
+@dataclass
+class Decl:
+    kind: str
+    name: str  # fully qualified
+    short: str
+    file: str
+    start: int  # 0-based line index of the declaration keyword line
+    end: int  # exclusive
+    text: str
+    doc_start: int | None = None  # line index where the doc comment starts
+    doc: str = ""
+    refs: set[str] = field(default_factory=set)
+
+    @property
+    def is_prop(self) -> bool:
+        head = strip_comments(self.text).split(":=", 1)[0]
+        return self.kind == "def" and re.search(r":\s*Prop\s*$", head.strip()) is not None
+
+
+def strip_comments(text: str) -> str:
+    out = []
+    i, n, depth = 0, len(text), 0
+    while i < n:
+        if text.startswith("/-", i):
+            depth += 1
+            i += 2
+            continue
+        if depth and text.startswith("-/", i):
+            depth -= 1
+            i += 2
+            continue
+        if depth:
+            i += 1
+            continue
+        if text.startswith("--", i):
+            j = text.find("\n", i)
+            i = n if j == -1 else j
+            continue
+        out.append(text[i])
+        i += 1
+    return "".join(out)
+
+
+def normalize(text: str) -> str:
+    return " ".join(strip_comments(text).split())
+
+
+def parse_file(path: Path, root: Path) -> list[Decl]:
+    lines = path.read_text(encoding="utf-8").splitlines()
+    decls: list[Decl] = []
+    ns: list[tuple[str, str]] = []  # (kind, name)
+    starts: list[tuple[int, str, str, str]] = []  # (line, kind, qualified, short)
+    boundaries: set[int] = set()
+    doc_open: int | None = None
+    in_block = 0
+    for idx, line in enumerate(lines):
+        stripped = line.strip()
+        if in_block:
+            in_block += stripped.count("/-") - stripped.count("-/")
+            continue
+        if stripped.startswith("/--") or stripped.startswith("/-!") or stripped.startswith("/-"):
+            depth = stripped.count("/-") - stripped.count("-/")
+            if stripped.startswith("/--"):
+                doc_open = idx
+            if depth > 0:
+                in_block = depth
+            continue
+        m = NS_RE.match(stripped)
+        if m:
+            boundaries.add(idx)
+            kind, name = m.group(1), m.group(2)
+            if kind in ("namespace", "section"):
+                ns.append((kind, name))
+            elif ns:
+                ns.pop()
+            doc_open = None
+            continue
+        m = DECL_RE.match(stripped)
+        if m and not line.startswith((" ", "\t")):
+            kind, short = m.group(1), m.group(2) or f"_anon{idx}"
+            prefix = ".".join(n for k, n in ns if k == "namespace" and n)
+            qualified = f"{prefix}.{short}" if prefix and not short.startswith("_root_.") else short.removeprefix("_root_.")
+            starts.append((idx, kind, qualified, short.split(".")[-1]))
+            decls.append(Decl(kind, qualified, short.split(".")[-1], rel(root, path), idx, idx, "", doc_open))
+            doc_open = None
+    # declaration ends: next declaration start, namespace/section/end line, or the next doc comment
+    marks = sorted({s[0] for s in starts} | boundaries | {len(lines)})
+    for d in decls:
+        later = [m for m in marks if m > d.start]
+        end = later[0] if later else len(lines)
+        nxt_doc = [x.doc_start for x in decls if x.doc_start is not None and x.start > d.start]
+        if nxt_doc and nxt_doc[0] < end:
+            end = nxt_doc[0]
+        d.end = end
+        d.text = "\n".join(lines[d.start : end]).rstrip()
+        if d.doc_start is not None:
+            d.doc = "\n".join(lines[d.doc_start : d.start])
+    return decls
+
+
+def spec_dir(root: Path, cfg: dict) -> Path:
+    p = cfg["project"]
+    return root / p["lean_dir"] / p["lean_lib"] / "Spec"
+
+
+def load_spec(root: Path, cfg: dict) -> list[Decl]:
+    d = spec_dir(root, cfg)
+    if not d.is_dir():
+        die(f"spec layer not found: {d}")
+    decls: list[Decl] = []
+    for f in sorted(d.rglob("*.lean")):
+        decls += parse_file(f, root)
+    names = {}
+    for x in decls:
+        names.setdefault(x.name, x)
+        names.setdefault(x.short, x)
+    for x in decls:
+        body = normalize(x.text)
+        tokens = set(IDENT_RE.findall(body))
+        expanded = set(tokens)
+        for t in tokens:  # `Spec.Fees.fee` also references `fee`
+            expanded.add(t.split(".")[-1])
+        x.refs = {names[t].name for t in expanded if t in names and names[t].name != x.name}
+    return decls
+
+
+def statement_decls(decls: list[Decl]) -> list[Decl]:
+    return [d for d in decls if d.file.endswith("Statements.lean") and d.is_prop]
+
+
+def closure(decl: Decl, by_name: dict[str, Decl]) -> list[Decl]:
+    seen: dict[str, Decl] = {}
+    stack = list(decl.refs)
+    while stack:
+        n = stack.pop()
+        if n in seen or n not in by_name:
+            continue
+        seen[n] = by_name[n]
+        stack.extend(by_name[n].refs)
+    return [seen[k] for k in sorted(seen)]
+
+
+def statement_hash(decl: Decl, by_name: dict[str, Decl]) -> tuple[str, list[str]]:
+    deps = closure(decl, by_name)
+    h = hashlib.sha256()
+    h.update(normalize(decl.text).encode())
+    for d in deps:
+        h.update(b"\x00" + d.name.encode() + b"\x00" + normalize(d.text).encode())
+    return h.hexdigest(), [d.name for d in deps]
+
+
+def lock_path(root: Path, cfg: dict) -> Path:
+    return root / cfg["project"]["lean_dir"] / "spec.lock.json"
+
+
+def compute(root: Path, cfg: dict) -> dict[str, dict]:
+    decls = load_spec(root, cfg)
+    by_name = {d.name: d for d in decls}
+    problems = []
+    for d in decls:
+        if re.search(r"^\s*variable\b", d.text, re.M):
+            problems.append(f"{d.file}: `variable` is not allowed in the spec layer")
+    for f in sorted(spec_dir(root, cfg).rglob("*.lean")):
+        if re.search(r"^\s*variable\b", strip_comments(f.read_text(encoding="utf-8")), re.M):
+            problems.append(f"{rel(root, f)}: `variable` is not allowed in the spec layer")
+        if re.search(r"\b(sorry|admit)\b", strip_comments(f.read_text(encoding="utf-8"))):
+            problems.append(f"{rel(root, f)}: `sorry`/`admit` is not allowed in the spec layer")
+    if problems:
+        die("spec layer problems:\n  " + "\n  ".join(sorted(set(problems))))
+    out = {}
+    for s in statement_decls(decls):
+        h, deps = statement_hash(s, by_name)
+        out[s.name] = {"hash": h, "file": s.file, "deps": deps}
+    if not out:
+        die("no statements found (expected `def <name> … : Prop` in Spec/**/Statements.lean)")
+    return out
+
+
+def is_unlocked(root: Path) -> bool:
+    return (root / ".lean-proof" / "spec-unlocked").is_file()
+
+
+def unlock(root: Path, run: str | None, reason: str) -> None:
+    dump_json(root / ".lean-proof" / "spec-unlocked", {"run": run, "reason": reason, "since": now_iso()})
+
+
+def lock(root: Path) -> None:
+    p = root / ".lean-proof" / "spec-unlocked"
+    if p.exists():
+        p.unlink()
+
+
+def freeze(root: Path, cfg: dict) -> dict:
+    if not is_unlocked(root):
+        die("the spec layer is locked; only the initial run or an explicit owner task may freeze (lp spec unlock)")
+    stmts = compute(root, cfg)
+    lock_doc = {"frozen_at": now_iso(), "statements": stmts}
+    dump_json(lock_path(root, cfg), lock_doc)
+    return lock_doc
+
+
+def check(root: Path, cfg: dict) -> list[str]:
+    """Problems: hash drift against the lock, missing or stale doc-comment stamps."""
+    lock_doc = load_json(lock_path(root, cfg), None)
+    if lock_doc is None:
+        return [f"missing lock file {rel(root, lock_path(root, cfg))}; run `lp spec freeze`"]
+    current = compute(root, cfg)
+    locked = lock_doc.get("statements", {})
+    problems = []
+    for name, info in current.items():
+        if name not in locked:
+            problems.append(f"{name}: not in the lock file (new statement, not frozen)")
+        elif locked[name]["hash"] != info["hash"]:
+            problems.append(f"{name}: changed since it was frozen (statement or a definition it uses)")
+    for name in locked:
+        if name not in current:
+            problems.append(f"{name}: frozen statement was removed")
+    decls = {d.name: d for d in load_spec(root, cfg)}
+    for name, info in current.items():
+        tag = HASH_TAG_RE.search(decls[name].doc or "")
+        if not tag:
+            problems.append(f"{name}: doc comment without `spec-hash:` (run the back-translation and `lp spec stamp`)")
+        elif tag.group(1) != info["hash"][:12]:
+            problems.append(f"{name}: doc comment is stale (spec-hash {tag.group(1)} ≠ {info['hash'][:12]})")
+    return problems
+
+
+def stamp(root: Path, cfg: dict, statement: str, text: str) -> str:
+    """Replace the doc comment above `statement` with `text` plus the current hash."""
+    decls = load_spec(root, cfg)
+    by_name = {d.name: d for d in decls}
+    target = by_name.get(statement) or next((d for d in decls if d.short == statement), None)
+    if target is None or not target.is_prop:
+        die(f"statement not found: {statement}")
+    h, _ = statement_hash(target, by_name)
+    path = root / target.file
+    lines = path.read_text(encoding="utf-8").splitlines()
+    body = text.strip().replace("-/", "- /")
+    doc = ["/--", *body.splitlines(), "", f"spec-hash: {h[:12]}", "-/"]
+    start = target.doc_start if target.doc_start is not None else target.start
+    new = lines[:start] + doc + lines[target.start :]
+    path.write_text("\n".join(new) + "\n", encoding="utf-8")
+    return h
+
+
+def sorry_report(root: Path, cfg: dict) -> list[str]:
+    base = root / cfg["project"]["lean_dir"] / cfg["project"]["lean_lib"]
+    hits = []
+    for layer in ("Spec", "Bridge"):
+        for f in sorted((base / layer).rglob("*.lean")) if (base / layer).is_dir() else []:
+            for i, line in enumerate(strip_comments(f.read_text(encoding="utf-8")).splitlines(), 1):
+                if re.search(r"\b(sorry|admit)\b", line) or re.match(r"\s*axiom\b", line):
+                    hits.append(f"{rel(root, f)}:{i}: {line.strip()}")
+    return hits
+
+
+def backtranslate_package(root: Path, cfg: dict, statement: str, dest: Path) -> list[str]:
+    decls = load_spec(root, cfg)
+    by_name = {d.name: d for d in decls}
+    target = by_name.get(statement) or next((d for d in decls if d.short == statement), None)
+    if target is None:
+        die(f"statement not found: {statement}")
+    dest.mkdir(parents=True, exist_ok=True)
+    (dest / "statement.lean").write_text(strip_doc(target.text) + "\n", encoding="utf-8")
+    written = ["statement.lean"]
+    deps = closure(target, by_name)
+    by_file: dict[str, list[Decl]] = {}
+    for d in deps:
+        by_file.setdefault(d.file, []).append(d)
+    (dest / "defs").mkdir(exist_ok=True)
+    for f, ds in by_file.items():
+        name = Path(f).stem + ".lean"
+        (dest / "defs" / name).write_text("\n\n".join(strip_doc(d.text) for d in ds) + "\n", encoding="utf-8")
+        written.append(f"defs/{name}")
+    return written
+
+
+def strip_doc(text: str) -> str:
+    """Declarations are copied without doc comments: the back-translator must not see intent."""
+    return re.sub(r"/--.*?-/\s*", "", text, flags=re.S)
+
+
+def dumps(obj: object) -> str:
+    return json.dumps(obj, indent=2, ensure_ascii=False)

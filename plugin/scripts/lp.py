@@ -1,0 +1,262 @@
+#!/usr/bin/env python3
+"""lp — deterministic helpers of the lean-proof skill (stdlib only, Python >= 3.11).
+
+Run `lp <command> --help` for details. All commands work from anywhere inside the host repo.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from lpkit import classify as classifylib  # noqa: E402
+from lpkit import evalcheck as evalchecklib  # noqa: E402
+from lpkit import mutation as mutationlib  # noqa: E402
+from lpkit import package as packagelib  # noqa: E402
+from lpkit import review as reviewlib  # noqa: E402
+from lpkit import runs as runslib  # noqa: E402
+from lpkit import spec as speclib  # noqa: E402
+from lpkit.common import LpError, dump_json, find_root, load_config, load_json, rel, run_dir, unit_dir  # noqa: E402
+from lpkit.schema import validate_cards, validate_matching, validate_props, validate_run, validate_statements  # noqa: E402
+
+
+def out(obj: object) -> None:
+    print(json.dumps(obj, indent=2, ensure_ascii=False) if not isinstance(obj, str) else obj)
+
+
+def main(argv: list[str] | None = None) -> int:
+    p = argparse.ArgumentParser(prog="lp", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--root", help="host repository root (default: discovered from the cwd)")
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    s = sub.add_parser("config", help="create verification/lean-proof.toml")
+    s.add_argument("action", choices=["init", "show"])
+    s.add_argument("--unit", action="append", default=[], help="name:file[:entry|helper] (repeatable)")
+    s.add_argument("--host-language", default="typescript")
+    s.add_argument("--test-command", default="npm test")
+    s.add_argument("--source", action="append", default=[], help="intent source dir/file (repeatable)")
+
+    s = sub.add_parser("doctor", help="check the tools each step needs")
+
+    s = sub.add_parser("init", help="start a run")
+    s.add_argument("--units", default="", help="comma-separated unit names (default: all configured)")
+    s.add_argument("--through-step", type=int, default=14)
+
+    s = sub.add_parser("unit", help="update a unit record")
+    s.add_argument("action", choices=["set", "show"])
+    s.add_argument("unit")
+    s.add_argument("--run")
+    s.add_argument("--kind", choices=["entry", "helper"])
+    s.add_argument("--pure-core", help="<file>:<function> of the pure core")
+    s.add_argument("--lines", help="line range of the pure core, e.g. 10-48")
+    s.add_argument("--step0", help="JSON (or file) with the step-0 check: {extracted, inputs, identical, details}")
+    s.add_argument("--step", action="append", default=[], help="N=done|skipped|failed|not_run|cap_hit (repeatable)")
+    s.add_argument("--assumption", action="append", default=[], help="what a statement assumes / does not cover (repeatable)")
+    s.add_argument("--switch-over", help="JSON: {done, blocked_by, details}")
+    s.add_argument("--port", help="JSON: {crate, function, scoped_comparison, intended_differences, unexplained_differences}")
+
+    s = sub.add_parser("package", help="build a blind agent's context package")
+    s.add_argument("--run")
+    s.add_argument("--unit", required=True)
+    s.add_argument("--role", required=True, choices=["current", "intended", "backtranslate"])
+    s.add_argument("--scout", help="scout JSON (default units/<unit>/scout.json)")
+    s.add_argument("--statement", help="statement name (backtranslate)")
+
+    s = sub.add_parser("ts", help="TypeScript helpers (outline, strip, callsites)")
+    s.add_argument("action", choices=["outline", "strip", "callsites"])
+    s.add_argument("target", help="file (outline/strip) or function name (callsites)")
+
+    s = sub.add_parser("cards", help="validate the agents' cards of a unit")
+    s.add_argument("action", choices=["check"])
+    s.add_argument("--run")
+    s.add_argument("--unit", required=True)
+
+    s = sub.add_parser("check", help="validate one file: cards-current|cards-intended|matching|props|statements|run")
+    s.add_argument("kind", choices=["cards-current", "cards-intended", "matching", "props", "statements", "run"])
+    s.add_argument("file")
+
+    s = sub.add_parser("classify", help="apply the outcome table of spec §6 to a unit")
+    s.add_argument("--run")
+    s.add_argument("--unit", required=True)
+
+    s = sub.add_parser("mutation", help="record the per-function mutation score from a Stryker JSON report")
+    s.add_argument("action", choices=["record"])
+    s.add_argument("--run")
+    s.add_argument("--unit", required=True)
+    s.add_argument("--report", required=True, help="Stryker JSON report (reports/mutation/mutation.json)")
+    s.add_argument("--file", required=True, help="source file of the pure core, relative to the repo root")
+    s.add_argument("--lines", required=True, help="line range of the pure core, e.g. 10-48")
+    s.add_argument("--equivalent", action="append", default=[], help="<mutant id>:<reason> (repeatable)")
+
+    s = sub.add_parser("spec", help="spec layer: freeze | check | stamp | unlock | lock | sorry | list")
+    s.add_argument("action", choices=["freeze", "check", "stamp", "unlock", "lock", "sorry", "list"])
+    s.add_argument("--run")
+    s.add_argument("--statement")
+    s.add_argument("--text-file", help="plain-language back-translation for `stamp`")
+    s.add_argument("--reason", default="initial run")
+
+    s = sub.add_parser("evalcheck", help="step 8: compare Lean #eval output with expected values")
+    s.add_argument("--run")
+    s.add_argument("--unit", required=True)
+    s.add_argument("--lean-file", required=True)
+    s.add_argument("--expected", required=True)
+
+    s = sub.add_parser("open-item", help="record an unproven statement")
+    s.add_argument("action", choices=["add", "list"])
+    s.add_argument("--run")
+    s.add_argument("--unit")
+    s.add_argument("--statement")
+    s.add_argument("--attempts", type=int, default=0)
+    s.add_argument("--reason", default="")
+    s.add_argument("--summary", default="")
+
+    s = sub.add_parser("assemble", help="build run.json from the unit files and compute metrics")
+    s.add_argument("--run")
+    s = sub.add_parser("review", help="render review.md from run.json")
+    s.add_argument("--run")
+    s = sub.add_parser("validate", help="final checks of a run")
+    s.add_argument("--run")
+
+    a = p.parse_args(argv)
+    root = find_root(a.root)
+    cfg = load_config(root)
+
+    if a.cmd == "config":
+        if a.action == "init":
+            path = runslib.config_init(root, a.unit, a.host_language, a.test_command, a.source or cfg["intent"]["sources"])
+            out(f"wrote {rel(root, path)}")
+        else:
+            out(cfg)
+    elif a.cmd == "doctor":
+        out(runslib.doctor(root, cfg))
+    elif a.cmd == "init":
+        units = [u.strip() for u in a.units.split(",") if u.strip()]
+        run_id = runslib.init(root, cfg, units, a.through_step)
+        out({"run": run_id, "dir": rel(root, root / ".lean-proof" / "runs" / run_id)})
+    elif a.cmd == "unit":
+        rdir = run_dir(root, a.run)
+        unit_dir(rdir, a.unit)
+        if a.action == "show":
+            out(load_json(rdir / "units" / a.unit / "unit.json"))
+        else:
+            out(runslib.unit_set(rdir, a.unit, kind=a.kind, pure_core=a.pure_core, lines=a.lines, step0=a.step0, step=a.step,
+                                 assumption=a.assumption, switch_over=a.switch_over, port=a.port))
+    elif a.cmd == "package":
+        rdir = run_dir(root, a.run)
+        files = packagelib.build(root, cfg, rdir, a.unit, a.role, Path(a.scout) if a.scout else None, a.statement)
+        out({"package": rel(root, rdir / "units" / a.unit / "packages" / a.role), "files": files})
+    elif a.cmd == "ts":
+        if a.action == "callsites":
+            out(packagelib.node_json(root, "callsites", a.target))
+        else:
+            res = packagelib.node_json(root, a.action, str(Path(a.target).resolve()))
+            out(res if isinstance(res, str) else res)
+    elif a.cmd == "cards":
+        rdir = run_dir(root, a.run)
+        udir = unit_dir(rdir, a.unit)
+        problems = []
+        for role in ("current", "intended"):
+            doc = load_json(udir / f"cards.{role}.json")
+            problems += [f"cards.{role}.json: {x}" for x in validate_cards(doc, role)]
+            dump_json(udir / f"cards.{role}.json", doc)  # normalises recovered JSON
+        if problems:
+            out("\n".join(problems))
+            return 1
+        out("cards ok")
+    elif a.cmd == "check":
+        doc = load_json(Path(a.file))
+        problems = {
+            "cards-current": lambda: validate_cards(doc, "current"),
+            "cards-intended": lambda: validate_cards(doc, "intended"),
+            "matching": lambda: validate_matching(doc, {r.get("current") for r in doc.get("relations", [])} | {s.get("card") for s in doc.get("superseded", [])}, {r.get("intended") for r in doc.get("relations", [])} | {c.get("card") for c in doc.get("intended_checks", [])}),
+            "props": lambda: validate_props(doc, {r.get("card") for r in doc.get("results", [])}),
+            "statements": lambda: validate_statements(doc),
+            "run": lambda: validate_run(doc),
+        }[a.kind]()
+        out("\n".join(problems) if problems else "ok")
+        return 1 if problems else 0
+    elif a.cmd == "classify":
+        rdir = run_dir(root, a.run)
+        outcomes = classifylib.run_classify(unit_dir(rdir, a.unit), a.unit)
+        counts: dict[str, int] = {}
+        for o in outcomes:
+            counts[o["outcome"]] = counts.get(o["outcome"], 0) + 1
+        out({"unit": a.unit, "counts": counts, "outcomes": [{k: o[k] for k in ("id", "outcome", "cards", "summary")} for o in outcomes]})
+    elif a.cmd == "mutation":
+        rdir = run_dir(root, a.run)
+        udir = unit_dir(rdir, a.unit)
+        eq = {}
+        for e in a.equivalent:
+            mid, _, reason = e.partition(":")
+            if not reason:
+                raise LpError("--equivalent needs <id>:<reason>")
+            eq[mid] = reason
+        res = mutationlib.score(root, Path(a.report).resolve(), a.file, a.lines, eq)
+        dump_json(udir / "mutation.json", res)
+        out(res)
+    elif a.cmd == "spec":
+        if a.action == "unlock":
+            speclib.unlock(root, a.run, a.reason)
+            out("spec layer unlocked")
+        elif a.action == "lock":
+            speclib.lock(root)
+            out("spec layer locked")
+        elif a.action == "freeze":
+            doc = speclib.freeze(root, cfg)
+            out({name: v["hash"][:12] for name, v in doc["statements"].items()})
+        elif a.action == "check":
+            problems = speclib.check(root, cfg)
+            out("\n".join(problems) if problems else "spec layer ok")
+            return 1 if problems else 0
+        elif a.action == "stamp":
+            if not (a.statement and a.text_file):
+                raise LpError("stamp needs --statement and --text-file")
+            h = speclib.stamp(root, cfg, a.statement, Path(a.text_file).read_text(encoding="utf-8"))
+            out(f"stamped {a.statement} with spec-hash {h[:12]}")
+        elif a.action == "sorry":
+            hits = speclib.sorry_report(root, cfg)
+            out("\n".join(hits) if hits else "no sorry/admit/axiom")
+            return 1 if hits else 0
+        else:
+            out(speclib.compute(root, cfg))
+    elif a.cmd == "evalcheck":
+        rdir = run_dir(root, a.run)
+        udir = unit_dir(rdir, a.unit)
+        lean_dir = root / cfg["project"]["lean_dir"]
+        res = evalchecklib.run(lean_dir, Path(a.lean_file), Path(a.expected), udir / "evalcheck.json")
+        out(res)
+        return 0 if res["pass"] else 1
+    elif a.cmd == "open-item":
+        rdir = run_dir(root, a.run)
+        if a.action == "add":
+            if not (a.unit and a.statement):
+                raise LpError("open-item add needs --unit and --statement")
+            out(runslib.open_item_add(rdir, a.unit, a.statement, a.attempts, a.reason, a.summary))
+        else:
+            out(load_json(rdir / "open-items.json", []))
+    elif a.cmd == "assemble":
+        rdir = run_dir(root, a.run)
+        run = runslib.assemble(root, cfg, rdir)
+        out({"run": run["run_id"], "metrics": run["metrics"], "problems": run["problems"]})
+    elif a.cmd == "review":
+        rdir = run_dir(root, a.run)
+        text = reviewlib.render(rdir)
+        (rdir / "review.md").write_text(text, encoding="utf-8")
+        out(f"wrote {rel(root, rdir / 'review.md')}")
+    elif a.cmd == "validate":
+        rdir = run_dir(root, a.run)
+        problems = runslib.validate(rdir)
+        out("\n".join(problems) if problems else "run ok")
+        return 1 if problems else 0
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except LpError as exc:
+        print(f"lp: {exc}", file=sys.stderr)
+        sys.exit(1)

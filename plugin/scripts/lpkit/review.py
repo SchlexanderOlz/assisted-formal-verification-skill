@@ -1,0 +1,134 @@
+"""The review document (spec §10): one per run, plain language, grouped by outcome."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from .common import load_json
+
+SECTIONS = [
+    ("bug", "bug! — the code contradicts the intended behaviour", "Each has a concrete counterexample. The frozen statement describes the intended behaviour and is proven after the fix (the Rust port implements it)."),
+    ("unknown", "Unknown — can't be tested or decided", "Agent 2 found a rule in the sources that can't be checked against this function. Decide whether it holds elsewhere or should be added."),
+    ("only_current", "Current behaviour, not confirmed as intended", "The code does this, but no source says it should. It is proven as-is; confirm it or ask for a change."),
+    ("gap", "Gaps — one side says more than the other", "The weaker statement is proven; decide whether the stronger one is what you want."),
+    ("unwanted", "Dropped as unwanted", "Agent 2 inferred these, but they contradict a recorded decision or rule (source and date given). Nothing to do unless the decision changed."),
+]
+
+
+def _fmt(v: object) -> str:
+    s = json.dumps(v, ensure_ascii=False)
+    return s if len(s) <= 300 else s[:297] + "…"
+
+
+def _card_index(unit: dict) -> dict:
+    return {c["id"]: c for c in unit.get("cards", {}).get("current", []) + unit.get("cards", {}).get("intended", [])}
+
+
+def _sources(cards: list[dict]) -> str:
+    srcs = []
+    for c in cards:
+        for e in c.get("evidence", []):
+            if e.get("kind") == "source":
+                srcs.append(f"{e.get('path')}" + (f" ({e.get('date')})" if e.get("date") else ""))
+            elif e.get("kind") == "line":
+                srcs.append(f"{e.get('file')}:{e.get('lines')}")
+            elif e.get("kind") == "test":
+                srcs.append(f"test {e.get('name')}")
+    return "; ".join(dict.fromkeys(srcs))
+
+
+def render(rdir: Path) -> str:
+    run = load_json(rdir / "run.json")
+    m = run["metrics"]
+    units = run["units"]
+    out: list[str] = [f"# Verification review — run {run['run_id']}", ""]
+    counts = m.get("outcome_counts", {})
+    owner_total = sum(m.get("owner_review_load", {}).values())
+    out += [
+        f"Units: {', '.join(u['name'] for u in units)}. Steps run: 0–{run.get('through_step')}.",
+        f"Outcomes: " + (", ".join(f"{k} {v}" for k, v in counts.items()) or "none") + ".",
+        f"Items that need you: **{owner_total}**. Open items: {m.get('open_items', 0)}. `sorry` in checked proofs: {m.get('sorry_count', 0)}.",
+        "",
+        "## Needs your decision",
+        "",
+    ]
+    for key, title, explain in SECTIONS:
+        rows = [(u, o) for u in units for o in u.get("outcomes", []) if o["outcome"] == key]
+        out += [f"### {title} ({len(rows)})", "", explain, ""]
+        for u, o in rows:
+            idx = _card_index(u)
+            cards = [idx[c] for c in o.get("cards", []) if c in idx]
+            line = f"- **{u['name']}** — {o['summary']}"
+            src = _sources(cards)
+            if src:
+                line += f"  \n  Sources: {src}"
+            if o.get("counterexample") is not None:
+                line += f"  \n  Counterexample: `{_fmt(o['counterexample'])}`"
+            if o.get("host_replay") is not None:
+                line += f"  \n  Reproduce: `{_fmt(o['host_replay'])}`"
+            if o.get("source"):
+                s = o["source"]
+                line += f"  \n  Contradicts: {s.get('path')} ({s.get('date')})" + (f": “{s.get('quote')}”" if s.get("quote") else "")
+            if o.get("note"):
+                line += f"  \n  Note: {o['note']}"
+            out.append(line)
+        out.append("")
+    conflicts = [(u, c) for u in units for c in u.get("source_conflicts", [])]
+    out += [f"### Conflicting sources ({len(conflicts)})", "", "Sources that disagree with each other. Fix the stale one so the next run reads the same rule everywhere.", ""]
+    for u, c in conflicts:
+        out.append(f"- **{u['name']}** — {c.get('note')}" + (f" Sources: {', '.join(c.get('sources', []))}." if c.get("sources") else "") + (f" Newer: {c.get('winner') or c.get('resolution')}." if (c.get("winner") or c.get("resolution")) else ""))
+    out.append("")
+    items = run.get("open_items", [])
+    out += [f"### Open items — unproven statements ({len(items)})", "", "Outside the required build. Decide: fix the statement, fix the port, or give more budget. An open full spec blocks the switch-over.", ""]
+    for i in items:
+        out.append(f"- **{i['unit']}** `{i['statement']}` after {i.get('attempts')} attempts — {i.get('summary') or i.get('reason')}")
+    out.append("")
+    diffs = [(u, d) for u in units for d in (u.get("port") or {}).get("unexplained_differences", [])]
+    out += [f"### Unexplained differences old host vs Rust ({len(diffs)})", ""]
+    for u, d in diffs:
+        out.append(f"- **{u['name']}** — `{_fmt(d)}`")
+    out.append("")
+    questions = [(u, q) for u in units for q in u.get("agent2", {}).get("open_questions", [])]
+    if questions:
+        out += [f"### Open questions from the sources ({len(questions)})", ""]
+        out += [f"- **{u['name']}** — {q}" for u, q in questions]
+        out.append("")
+
+    out += ["## Per unit", ""]
+    for u in units:
+        pc = u.get("pure_core") or {}
+        s0 = u.get("step0") or {}
+        ran = [k for k, v in u.get("steps", {}).items() if v == "done"]
+        out += [f"### {u['name']} ({u.get('kind')})", ""]
+        out.append(f"- Pure core: `{pc.get('file')}:{pc.get('name')}`" + (" (extracted in step 0" + (f", {s0.get('inputs')} seeded inputs identical" if s0.get('identical') else "") + ")" if pc.get("extracted") else ""))
+        out.append(f"- Steps done: {', '.join(ran) if ran else 'none recorded'}")
+        if u.get("mutation"):
+            mu = u["mutation"]
+            out.append(f"- Mutation score (full spec): {mu.get('score')} (threshold {mu.get('threshold')}, {len(mu.get('equivalent', []))} equivalent mutants excluded)")
+        assumptions = list(u.get("assumptions", [])) + list(u.get("agent2", {}).get("caller_responsibilities", []))
+        if assumptions:
+            out.append("- Assumes / does not cover: " + "; ".join(dict.fromkeys(assumptions)))
+        agreed = [o for o in u.get("outcomes", []) if o["outcome"] in ("both", "candidate")]
+        if agreed:
+            out.append(f"- Agreed and frozen without your input: {len(agreed)} statement(s)")
+        out.append("")
+        for s in u.get("statements", []):
+            bt = s.get("back_translation") or {}
+            proof = s.get("proof") or {}
+            out.append(f"#### `{s['name']}` ({s.get('kind')}) — proof: {proof.get('status', 'not_run')}")
+            if bt.get("text"):
+                out.append(f"{bt['text']}")
+            for ex in bt.get("examples", []) or []:
+                out.append(f"  - Example: {_fmt(ex)}")
+            if s.get("assumes"):
+                out.append(f"  - Assumes: {'; '.join(s['assumes'])}")
+            if s.get("not_covered"):
+                out.append(f"  - Does not cover: {'; '.join(s['not_covered'])}")
+            out.append("")
+    out += ["## Metrics", "", "| Metric | Value |", "|---|---|"]
+    for k in ("agreement_rate", "proof_rate", "full_spec_coverage", "sorry_count", "open_items"):
+        out.append(f"| {k} | {m.get(k)} |")
+    out.append(f"| mutation_score | {_fmt(m.get('mutation_score'))} |")
+    out.append(f"| owner_review_load | {_fmt(m.get('owner_review_load'))} |")
+    out.append("")
+    return "\n".join(out)

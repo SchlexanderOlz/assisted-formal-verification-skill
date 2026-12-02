@@ -1,0 +1,191 @@
+---
+name: verify
+description: Formally verify critical pure business logic of a host codebase (e.g. TypeScript). Two blind agents describe current and intended behaviour, conflicts are filtered with property tests and mutation testing, the agreed statements are frozen in Lean 4, the logic is ported to a pure Rust core and proven via Charon + Aeneas, and the owner gets one plain-language review document. Use when the user asks to formally verify, prove or lock down business logic with Lean, or runs /lean-proof:verify.
+argument-hint: "[unit ...] [--through-step N] [--no-interrupt]"
+---
+
+# lean-proof: verify
+
+You are the **main agent (orchestrator)**. You see everything; the role agents see only the
+package you build for them. Your job is to run the pipeline below for each unit, keep every
+artifact in the run directory, and finish with a review document the owner can read in
+minutes. The authoritative spec is `docs/spec.md` of the lean-proof repo; this file is the
+operational playbook for it.
+
+Arguments: `$ARGUMENTS`
+- unit names (entry functions) to verify; if none are given, read `units` from
+  `verification/lean-proof.toml`, or ask (unless `--no-interrupt`).
+- `--through-step N`: stop after step N (e.g. 9 = everything before the Rust port). Record
+  the remaining steps as `not_run` in the review.
+- `--no-interrupt`: the owner is not available. Never stop to ask. Everything that needs the
+  owner goes into the review document. This also counts as "the owner said to work without
+  interruption" (spec §8).
+
+## Non-negotiable rules
+1. **Blindness.** Agent 1 (`lean-proof:current-behaviour`) never sees intent sources (docs,
+   decisions, rules files, legal texts, site, README). Agent 2 (`lean-proof:intended-behaviour`)
+   never sees the function body, comments inside it, or its tests. The back-translator sees
+   only the frozen statement plus the definitions it uses. Give each of them **only** the path
+   of its package directory. Never paste code, cards or intent text into their prompts. The
+   plugin's guard hook blocks reads outside the package; do not try to work around it.
+2. **Spec layer** (`verification/lean/<Lib>/Spec/`): write or change it only during the initial
+   run of a unit or when the owner explicitly asked. Unlock it with `lp spec unlock` at the
+   start of such a run and `lp spec lock` at the end. Any other change: ask the owner first
+   (with `--no-interrupt`: record it as an open question instead).
+3. **Generated layer** is Aeneas output only. Never edit it by hand; regenerate.
+4. **Bridge** is yours: rewire it freely after refactors, never touch the spec to make a proof go through.
+5. **No `sorry`** (and no `admit`, no new `axiom`) in checked proofs. Unproven statements go
+   to open items.
+6. **bug! needs a concrete counterexample** from a property test. Opinions are not bugs.
+7. **Rust is never fixed to match buggy host code.** Intended differences are exactly the
+   bug! counterexample regions.
+8. **Caps** (from the config): `proof_attempts` per statement, `loop_rounds` for steps 5–9 per
+   unit. When a cap is hit, stop that unit, record the state, and put it in the review.
+9. A pure check is never presented as a system-wide guarantee: every statement lists what it
+   assumes and what it does not cover.
+
+## Tools
+- `lp` = `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/lp.py` (stdlib only). Run `lp --help` and
+  `lp <command> --help`. It creates runs, builds packages, validates every JSON you write,
+  classifies outcomes with the fixed table of spec §6, computes hashes, metrics and renders
+  the review. Prefer it over hand-editing JSON; it fails loudly on schema errors — fix and rerun.
+- Role agents (spawn with the Agent tool, `subagent_type` as named):
+  `lean-proof:context-scout` (Haiku), `lean-proof:current-behaviour` (Sonnet),
+  `lean-proof:intended-behaviour` (Sonnet), `lean-proof:back-translator` (Sonnet),
+  `lean-proof:prover` (Opus). Agents 1 and 2 of a unit run **in parallel**.
+- References (read the one for the step you are on, not all at once):
+  `references/run-layout.md` (directory layout and every file format — read first),
+  `references/step0-extract.md`, `references/property-tests.md`, `references/mutation.md`,
+  `references/lean-spec.md`, `references/toolchain.md`, `references/aeneas-proving.md`,
+  `references/port.md`, `references/review.md`.
+
+## Setup (once per run)
+1. `lp doctor` — checks node/npm, the host test runner, python, and (for steps ≥ 7) elan/lake,
+   charon, aeneas, cargo. Missing Lean/Aeneas/Charon: run the installer described in
+   `references/toolchain.md`. If a tool for a later step can't be installed, run up to the last
+   possible step and say so in the review.
+2. Config: `verification/lean-proof.toml` (create it with `lp config init` if missing: units,
+   intent sources, caps, host language, test command).
+3. `lp init --units <u1,u2,…> [--through-step N]` → prints the run id and creates
+   `.lean-proof/runs/<run>/` with `run.json`, `log.md` and one folder per unit.
+   Keep `log.md` current: one line per step per unit (what you did, result).
+4. Initial run or explicit task → `lp spec unlock --run <run>`.
+
+## Pipeline per unit
+A unit is an entry function (needs a **full functional spec**) or a helper (single
+properties/lemmas). Do steps 0–2 for all units first, then run Agents 1+2 for all units in
+parallel, then continue unit by unit.
+
+**0. Extract the pure host core** (`references/step0-extract.md`). If the function does
+async/IO/DB/clock work, split it into a loader and a pure function, behaviour unchanged.
+Existing tests must stay green. Then run the seeded comparison old vs extracted (loader
+mocked, ≥ 500 generated inputs incl. boundaries); outputs must be identical. Record it with
+`lp unit set <unit> --pure-core <file>:<name> --step0 '<json>'`. A pure function needs no split
+(record `extracted: false`).
+
+**1. Shared signature.** Write `units/<unit>/signature.md`: the pure core's inputs and output
+in integer units (minutes, cents), the interval convention (half-open), `now`/time-zone
+anchors as explicit inputs, valid input ranges, and the **Rust signature** the port will
+have (crate, module, function, types). Both agents and all statements use it.
+
+**2. Context scout + packages.** Spawn `lean-proof:context-scout` with the unit, pure-core
+location and run dir; it returns code-side context (callees to depth 2, influencing files,
+tests, call sites). Then build packages:
+- `lp package --run <run> --unit <unit> --role current --scout units/<unit>/scout.json`
+- `lp package --run <run> --unit <unit> --role intended --scout units/<unit>/scout.json`
+`lp package` copies intent sources from the config into the intended package and writes
+stripped views (signatures + docstrings, no bodies, no initializers) for TypeScript; for
+other hosts write the stripped views yourself into `packages/intended/code/`. Check the
+package listing it prints: nothing from the body or tests in `intended/`, nothing from intent
+sources in `current/`.
+
+**3. Agents 1 and 2** (parallel, blind). Prompt each with only: the unit name and the absolute
+package path. Save their JSON answers verbatim to `units/<unit>/cards.current.json` and
+`units/<unit>/cards.intended.json`, then `lp cards check --run <run> --unit <unit>`.
+
+**4. Matching** (you). Compare every intended card with every current card on precondition
+and guarantee. Write `units/<unit>/matching.json` (format in `run-layout.md`):
+- `match` = same precondition and same guarantee; `current_stronger` / `intended_stronger` =
+  one implies the other. A conflict (they disagree on some input) is **no** relation.
+- For each intended card without a relation: check (a) does it contradict a recorded decision
+  or rule? Compare dates: a newer decision overrides an older doc, docstring, FAQ or site
+  text. If it contradicts, cite the decision with its date (`contradicts`). Also decide
+  `testable`: can the guarantee be stated over the shared signature at all? (A guarantee that
+  needs data the pure core doesn't get — e.g. something the caller checks — is not testable;
+  record the caller responsibility in the unit's `assumptions`.)
+- `superseded`: a current card that encodes behaviour an intended card flags as wrong.
+- `source_conflicts`: every disagreement between sources you or Agent 2 noticed (e.g. a stale
+  docstring vs a newer decision), with the newer source named.
+
+**5. Property tests** (`references/property-tests.md`). One property per surviving card
+(matched pairs, gaps, current-only, intended-only that are testable and not unwanted), as
+fast-check tests against the **pure host core**, with seeded generators that put boundary
+values first (thresholds ± 1, exact interval edges, day edges, empty inputs, max sizes, DST
+days if times are involved). Run them. Write `units/<unit>/props.json`. Every failing
+intended-only card needs a shrunk counterexample **and** a `host_replay` that reproduces it
+through the original host entry function. Then `lp classify --run <run> --unit <unit>`.
+
+**6. Mutation filter** (`references/mutation.md`). Entry functions only: mutate the pure core's
+line range, run the unit's property tests against every mutant, score per function
+(equivalent mutants excluded, each with a one-line reason). `lp mutation record …`.
+Below 0.80 → sharpen the full functional spec (more precise card, better generators) → step 5
+again (counts as a loop round). Narrow properties are exempt.
+
+**7. Freeze the spec layer** (`references/lean-spec.md`). Write executable definitions
+(`Spec/<Unit>/Defs.lean`, Lean-native types, `#eval`-able, no import of generated code) and
+statements (`Spec/<Unit>/Statements.lean`, each a `def … : Prop` about the generated function
+named after the Rust signature of step 1). One statement per frozen card; the entry function
+gets one full functional statement. Then `lp spec freeze --run <run>`.
+
+**8. Consistency check across languages.** Dump the step-5 inputs with host outputs to JSON,
+evaluate the executable definitions on the same inputs (`lp evalcheck`, see `lean-spec.md`)
+and compare. Inputs inside a bug! region are compared with the intended value, all others
+with the host core. Any other difference → fix the definitions → step 7 again.
+
+**9. Back-translation.** For each statement: `lp package --role backtranslate --statement <name>`,
+spawn `lean-proof:back-translator` with that package path, save its answer to
+`units/<unit>/backtranslation/<name>.json`. Compare it with the card(s) the statement came
+from: same precondition, guarantee and edge-case results? Mismatch → rewrite (step 7).
+Match → `lp spec stamp` writes the plain-language text and hash as the doc comment.
+Record verdicts in `units/<unit>/statements.json`.
+
+**10. Port to Rust** (`references/port.md`). Pure core crate in the Aeneas subset, implementing
+the **intended** behaviour (bug! fixed). `overflow-checks = true`. Formatting/labels stay in
+the host.
+
+**11. Prove** (`references/toolchain.md`, `references/aeneas-proving.md`). Charon + Aeneas
+regenerate `Generated/`; spawn `lean-proof:prover` per statement (up to `proof_attempts`, pass
+the previous failure on retries). `lake build` must pass with no `sorry`. Unproven after the
+cap → `lp open-item add …` (outside the required build) and tell the owner in the review.
+
+**12. Scoped comparison.** Old host core vs Rust (through the binding) on seeded inputs. Every
+difference must fall in an intended-difference region; anything else is an unexplained
+difference for the owner. Never change Rust to match a host bug.
+
+**13. Switch-over** — only if the entry function's full functional spec is proven (not in
+open items). Host body → call into the core via the facade module; the existing host tests run
+unchanged and must pass; then delete the old body. Record with `lp unit set … --switch-over`.
+
+**14. Review + PR text.** `lp assemble --run <run>` (builds `run.json`, computes metrics), then
+`lp review --run <run>` (renders `review.md`, see `references/review.md`). Add the
+plain-language summaries it asks for, re-render, and finish with `lp validate --run <run>`.
+`lp spec lock`. Your final chat message: the path of `review.md`, a 5-line summary
+(outcome counts, bugs, open items, what needs the owner) — nothing else.
+
+## Outcome table (spec §6, applied by `lp classify`)
+| Case | Outcome | Next |
+|---|---|---|
+| match | `both` | freeze → prove |
+| only Agent 1 | `only_current` | prove; owner review "current behaviour, not confirmed as intended" |
+| stronger/weaker | `gap` | prove the weaker; owner reviews the gap |
+| only Agent 2, contradicts a decision | `unwanted` | drop; list with the source date |
+| only Agent 2, counterexample | `bug` | ticket + frozen statement, proven after the fix |
+| only Agent 2, no counterexample | `candidate` | continue → freeze → prove |
+| only Agent 2, not testable/decidable | `unknown` | no proof; owner review |
+
+## When things go wrong
+- A step fails for tooling reasons: fix the setup, rerun the step, note it in `log.md`.
+- An agent answer is not valid JSON or misses fields: send it back once with the `lp` error,
+  then record what you have.
+- You are unsure whether something is a bug: it is a bug only with a concrete counterexample;
+  otherwise it is `unknown` or `candidate`. Never invent intent the sources don't state.

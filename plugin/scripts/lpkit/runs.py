@@ -1,0 +1,235 @@
+"""Run lifecycle: config, init, unit records, open items, doctor, assemble, validate."""
+from __future__ import annotations
+
+import datetime as _dt
+import json
+import os
+import shutil
+import subprocess
+from pathlib import Path
+
+from . import metrics as metricslib
+from . import spec as speclib
+from .common import CONFIG_REL, die, dump_json, load_json, now_iso, rel, state_dir
+from .schema import validate_cards, validate_matching, validate_props, validate_run, validate_statements
+
+SCHEMA_VERSION = "1"
+STEPS = list(range(15))
+
+
+def config_init(root: Path, units: list[str], host_language: str, test_command: str, sources: list[str]) -> Path:
+    path = root / CONFIG_REL
+    if path.exists():
+        die(f"{rel(root, path)} exists; edit it instead")
+    lines = [
+        "# lean-proof configuration",
+        "[project]",
+        f'host_language = "{host_language}"',
+        f'test_command = "{test_command}"',
+        'lean_dir = "verification/lean"',
+        'lean_lib = "Verification"',
+        'core_crate = "verification/core"',
+        "",
+        "[intent]",
+        "sources = [" + ", ".join(f'"{s}"' for s in sources) + "]",
+        "site_urls = []",
+        "",
+        "[caps]",
+        "proof_attempts = 3",
+        "loop_rounds = 3",
+        "",
+    ]
+    for spec_ in units:
+        parts = spec_.split(":")
+        if len(parts) < 2:
+            die(f"unit must be name:file[:entry|helper], got {spec_!r}")
+        name, file = parts[0], parts[1]
+        kind = parts[2] if len(parts) > 2 else "entry"
+        lines += ["[[units]]", f'name = "{name}"', f'file = "{file}"', f'kind = "{kind}"', ""]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join(lines), encoding="utf-8")
+    return path
+
+
+def init(root: Path, cfg: dict, units: list[str], through_step: int) -> str:
+    known = {u["name"]: u for u in cfg.get("units", [])}
+    if not units:
+        units = list(known)
+    if not units:
+        die("no units given and none configured (lp config init --unit name:file:entry …)")
+    missing = [u for u in units if u not in known]
+    if missing:
+        die(f"units not in verification/lean-proof.toml: {', '.join(missing)}")
+    run_id = _dt.datetime.now(_dt.timezone.utc).strftime("%Y%m%d-%H%M%S")
+    rdir = state_dir(root) / "runs" / run_id
+    for u in units:
+        udir = rdir / "units" / u
+        udir.mkdir(parents=True)
+        dump_json(udir / "unit.json", {
+            "name": u,
+            "kind": known[u].get("kind", "entry"),
+            "host_symbol": {"file": known[u]["file"], "name": u},
+            "pure_core": None,
+            "assumptions": [],
+            "steps": {str(s): "pending" if s <= through_step else "not_run" for s in STEPS},
+        })
+    dump_json(rdir / "config.json", {"caps": cfg["caps"], "through_step": through_step, "units": units, "intent": cfg["intent"], "project": cfg["project"]})
+    (rdir / "log.md").write_text(f"# Run {run_id}\n\nStarted {now_iso()}, units: {', '.join(units)}, through step {through_step}.\n\n", encoding="utf-8")
+    (state_dir(root) / "current").write_text(run_id + "\n", encoding="utf-8")
+    gi = state_dir(root) / ".gitignore"
+    if not gi.exists():
+        gi.write_text("# runs are reviewed via review.md; keep them out of git unless you want them\nruns/\ncurrent\nspec-unlocked\n", encoding="utf-8")
+    return run_id
+
+
+def unit_set(rdir: Path, unit: str, *, kind: str | None, pure_core: str | None, lines: str | None, step0: str | None,
+             step: list[str], assumption: list[str], switch_over: str | None, port: str | None) -> dict:
+    udir = rdir / "units" / unit
+    info = load_json(udir / "unit.json")
+    if kind:
+        info["kind"] = kind
+    if pure_core:
+        file, _, name = pure_core.partition(":")
+        if not name:
+            die("--pure-core must be <file>:<function>")
+        info["pure_core"] = {**(info.get("pure_core") or {}), "file": file, "name": name, "extracted": file != info["host_symbol"]["file"] or name != info["host_symbol"]["name"]}
+    if lines:
+        info.setdefault("pure_core", {})
+        info["pure_core"]["lines"] = lines
+    if step0:
+        info["step0"] = _json_arg(step0, "--step0")
+        if info.get("pure_core") is not None:
+            info["pure_core"]["extracted"] = bool(info["step0"].get("extracted", info["pure_core"].get("extracted", False)))
+    for s in step:
+        num, _, status = s.partition("=")
+        if num not in info["steps"] or status not in ("done", "skipped", "failed", "not_run", "pending", "cap_hit"):
+            die(f"--step must be N=done|skipped|failed|not_run|pending|cap_hit, got {s!r}")
+        info["steps"][num] = status
+    info["assumptions"] = info.get("assumptions", []) + [a for a in assumption if a not in info.get("assumptions", [])]
+    if switch_over:
+        info["switch_over"] = _json_arg(switch_over, "--switch-over")
+    if port:
+        info["port"] = _json_arg(port, "--port")
+    dump_json(udir / "unit.json", info)
+    return info
+
+
+def _json_arg(value: str, flag: str) -> dict:
+    try:
+        obj = json.loads(Path(value).read_text() if Path(value).is_file() else value)
+    except json.JSONDecodeError as exc:
+        die(f"{flag}: invalid JSON ({exc})")
+    if not isinstance(obj, dict):
+        die(f"{flag}: expected a JSON object")
+    return obj
+
+
+def open_item_add(rdir: Path, unit: str, statement: str, attempts: int, reason: str, summary: str) -> dict:
+    items = load_json(rdir / "open-items.json", [])
+    item = {"unit": unit, "statement": statement, "attempts": attempts, "reason": reason, "summary": summary, "since": now_iso()}
+    items = [i for i in items if not (i["unit"] == unit and i["statement"] == statement)] + [item]
+    dump_json(rdir / "open-items.json", items)
+    return item
+
+
+def doctor(root: Path, cfg: dict) -> dict:
+    def ver(cmd: list[str]) -> str | None:
+        exe = shutil.which(cmd[0])
+        if not exe:
+            return None
+        try:
+            out = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+            return (out.stdout or out.stderr).strip().splitlines()[0] if (out.stdout or out.stderr) else exe
+        except Exception:
+            return exe
+
+    nm = root / "node_modules"
+    report = {
+        "node": ver(["node", "--version"]),
+        "npm": ver(["npm", "--version"]),
+        "python3": ver(["python3", "--version"]),
+        "typescript (host)": (nm / "typescript").is_dir(),
+        "fast-check (host)": (nm / "fast-check").is_dir(),
+        "stryker (host)": (nm / "@stryker-mutator" / "core").is_dir(),
+        "elan": ver(["elan", "--version"]),
+        "lake": ver(["lake", "--version"]),
+        "lean": ver(["lean", "--version"]),
+        "charon": ver(["charon", "version"]) or ver(["charon", "--version"]),
+        "aeneas": ver(["aeneas", "-version"]),
+        "cargo": ver(["cargo", "--version"]),
+        "LP_TOOLCHAIN_DIR": os.environ.get("LP_TOOLCHAIN_DIR"),
+        "config": (root / CONFIG_REL).is_file(),
+    }
+    hints = []
+    if not report["fast-check (host)"]:
+        hints.append("npm i -D fast-check   (step 5)")
+    if not report["stryker (host)"]:
+        hints.append("npm i -D @stryker-mutator/core @stryker-mutator/vitest-runner   (step 6; or the runner for your test framework)")
+    if not (report["lake"] and report["charon"] and report["aeneas"]):
+        hints.append("Lean/Aeneas/Charon missing (steps 7-11): see references/toolchain.md (toolchain/install.sh, then source toolchain/env.sh)")
+    report["hints"] = hints
+    return report
+
+
+def _cards(udir: Path, role: str) -> dict:
+    return load_json(udir / f"cards.{role}.json", {"cards": []})
+
+
+def assemble(root: Path, cfg: dict, rdir: Path) -> dict:
+    conf = load_json(rdir / "config.json")
+    units = []
+    problems: list[str] = []
+    for udir in sorted((rdir / "units").iterdir()):
+        info = load_json(udir / "unit.json")
+        cur, inten = _cards(udir, "current"), _cards(udir, "intended")
+        matching = load_json(udir / "matching.json", {})
+        props = load_json(udir / "props.json", None)
+        statements = load_json(udir / "statements.json", [])
+        for label, doc, role in (("cards.current", cur, "current"), ("cards.intended", inten, "intended")):
+            if doc.get("cards"):
+                problems += [f"{info['name']}/{label}: {p}" for p in validate_cards(doc, role)]
+        if matching:
+            problems += [f"{info['name']}/matching: {p}" for p in validate_matching(matching, {c['id'] for c in cur.get('cards', [])}, {c['id'] for c in inten.get('cards', [])})]
+        if props is not None:
+            problems += [f"{info['name']}/props: {p}" for p in validate_props(props, {c['id'] for c in cur.get('cards', []) + inten.get('cards', [])})]
+        problems += [f"{info['name']}/statements: {p}" for p in validate_statements(statements)]
+        units.append({
+            **info,
+            "cards": {"current": cur.get("cards", []), "intended": inten.get("cards", [])},
+            "agent2": {k: inten.get(k, []) for k in ("source_conflicts", "caller_responsibilities", "open_questions")},
+            "matching": matching,
+            "source_conflicts": matching.get("source_conflicts", []) + inten.get("source_conflicts", []),
+            "props": props,
+            "outcomes": load_json(udir / "outcomes.json", []),
+            "mutation": load_json(udir / "mutation.json", None),
+            "evalcheck": load_json(udir / "evalcheck.json", None),
+            "statements": statements,
+        })
+    open_items = load_json(rdir / "open-items.json", [])
+    sorry = speclib.sorry_report(root, cfg)
+    run = {
+        "schema_version": SCHEMA_VERSION,
+        "run_id": rdir.name,
+        "assembled_at": now_iso(),
+        "through_step": conf.get("through_step"),
+        "caps": conf.get("caps"),
+        "units": units,
+        "open_items": open_items,
+        "sorry": sorry,
+        "metrics": metricslib.compute(units, sorry, open_items),
+        "problems": problems,
+    }
+    dump_json(rdir / "run.json", run)
+    return run
+
+
+def validate(rdir: Path) -> list[str]:
+    run = load_json(rdir / "run.json", None)
+    if run is None:
+        return ["run.json missing; run `lp assemble` first"]
+    out = validate_run(run) + run.get("problems", [])
+    if not (rdir / "review.md").is_file():
+        out.append("review.md missing; run `lp review`")
+    if run.get("sorry"):
+        out.append(f"{len(run['sorry'])} sorry/admit/axiom in Spec/Bridge")
+    return out
