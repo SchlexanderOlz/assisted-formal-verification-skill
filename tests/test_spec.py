@@ -179,3 +179,13 @@ def test_opened_namespaces_and_qualified_names_resolve(tmp_path):
     got = spec.compute(tmp_path, load_config(tmp_path))
     assert got["s1"]["deps"] == ["Spec.A.Box", "Spec.A.unbox"]
     assert got["s2"]["deps"] == ["Spec.A.Box", "Spec.A.unbox"]
+
+
+def test_stamped_doc_comments_wrap_at_100_columns():
+    from lpkit.spec import wrap_doc
+    long = "For every valid input " + "and every other input " * 8 + "the result holds."
+    lines = wrap_doc(long + "\nNot covered: " + "parsing, " * 15 + "the rest.\n- short")
+    assert all(len(x) <= 100 for x in lines) and len(lines) > 3
+    nc = next(i for i, x in enumerate(lines) if x.startswith("Not covered: "))
+    assert lines[nc + 1].startswith(" " * len("Not covered: ")) and lines[-1] == "- short"
+    assert " ".join(" ".join(lines).split()) == " ".join((long + " Not covered: " + "parsing, " * 15 + "the rest. - short").split())

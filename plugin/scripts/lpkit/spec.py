@@ -321,6 +321,27 @@ def check(root: Path, cfg: dict) -> list[str]:
     return problems
 
 
+DOC_WIDTH = 100
+
+
+def wrap_doc(body: str, width: int = DOC_WIDTH) -> list[str]:
+    """Doc-comment lines at most `width` columns (comments don't count in the hash); a line's
+    leading indent or list marker is kept and continuation lines are indented under its text."""
+    import textwrap
+
+    out: list[str] = []
+    for line in body.splitlines():
+        if len(line) <= width or not line.strip():
+            out.append(line.rstrip())
+            continue
+        m = re.match(r"(\s*(?:[-*]\s+|\d+[.)]\s+|[A-Z][\w ]{0,20}:\s+)?)", line)
+        lead = m.group(1) if m else ""
+        out += textwrap.wrap(line.strip() if not lead.strip() else line[len(lead):], width=width,
+                             initial_indent=lead, subsequent_indent=" " * len(lead), break_long_words=False,
+                             break_on_hyphens=False)
+    return out
+
+
 def stamp(root: Path, cfg: dict, statement: str, text: str) -> str:
     """Replace the doc comment above `statement` with `text` plus the current hash."""
     decls = load_spec(root, cfg)
@@ -332,7 +353,7 @@ def stamp(root: Path, cfg: dict, statement: str, text: str) -> str:
     path = root / target.file
     lines = path.read_text(encoding="utf-8").splitlines()
     body = text.strip().replace("-/", "- /")
-    doc = ["/--", *body.splitlines(), "", f"spec-hash: {h[:12]}", "-/"]
+    doc = ["/--", *wrap_doc(body), "", f"spec-hash: {h[:12]}", "-/"]
     start = target.doc_start if target.doc_start is not None else target.start
     new = lines[:start] + doc + lines[target.start :]
     path.write_text("\n".join(new) + "\n", encoding="utf-8")

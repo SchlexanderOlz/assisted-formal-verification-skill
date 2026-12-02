@@ -38,6 +38,34 @@ def _sources(cards: list[dict]) -> str:
     return "; ".join(dict.fromkeys(srcs))
 
 
+STATUS = {"proven": "proven", "open": "NOT proven (open item)", "failed": "NOT proven", "not_run": "frozen, proof not run yet"}
+
+
+def proven_section(units: list[dict], through_step: object) -> list[str]:
+    """What the Lean statements guarantee, in the blind back-translator's words, near the top."""
+    out = ["## What is proven, in plain words", ""]
+    if not any(u.get("statements") for u in units):
+        return out + [f"No Lean statements in this run (it stopped after step {through_step}). The findings below come "
+                      "from the agents and property tests; nothing is proven yet.", ""]
+    out += ["Each line is the frozen Lean statement as an agent that saw only the statement explains it.", ""]
+    for u in units:
+        stmts = sorted(u.get("statements", []), key=lambda s: s.get("kind") != "full_functional")
+        if not stmts:
+            continue
+        assumes = list(dict.fromkeys(a for s in stmts for a in s.get("assumes") or []))
+        out.append(f"**{u['name']}**" + (f" (assumes: {'; '.join(assumes)})" if assumes else ""))
+        out.append("")
+        for s in stmts:
+            bt = (s.get("back_translation") or {}).get("text") or s.get("summary") or "(no back-translation recorded)"
+            status = STATUS.get((s.get("proof") or {}).get("status", "not_run"), (s.get("proof") or {}).get("status"))
+            line = f"- {'**Full spec:** ' if s.get('kind') == 'full_functional' else ''}{' '.join(str(bt).split())} — *{status}* `{str(s.get('name', '')).split('.')[-1]}`"
+            if s.get("not_covered"):
+                line += f"  \n  Not covered: {'; '.join(s['not_covered'])}"
+            out.append(line)
+        out.append("")
+    return out
+
+
 def render(rdir: Path) -> str:
     run = load_json(rdir / "run.json")
     m = run["metrics"]
@@ -54,6 +82,7 @@ def render(rdir: Path) -> str:
          "behaviours are kept as the code does them and listed at the end of the decisions; run with `--careful` to confirm each one)."),
         "",
     ]
+    out += proven_section(units, run.get("through_step"))
     summary = rdir / "summary.md"
     if summary.is_file():  # written by the main agent: plain words, what to do, what was not run
         out += [summary.read_text(encoding="utf-8").strip(), ""]

@@ -11,6 +11,9 @@ Project setup, imports and naming of generated functions: `references/toolchain.
 `references/aeneas-proving.md`.
 
 ## Step 7: write and freeze
+The owner reads these files: keep every line in `Spec/` at most 100 columns, comments
+included (break long statements after `→` or `∧`, indent continuations).
+
 `Defs.lean`:
 - Lean-native types only: `Nat`, `Int`, `Bool`, `List`, `Option`, small `structure`s with
   `deriving Repr, BEq, DecidableEq`. No `Float`. No `partial def` (proofs need it total);
@@ -77,4 +80,5 @@ definitions it uses (doc comments stripped). Spawn
 Mismatch → the statement says something else than the card: rewrite (step 7). Match → write
 the plain-language text (precondition + guarantee + not covered) to a file and
 `lp spec stamp --statement <name> --text-file <file>`. Doc comments don't change the hash, so no
-re-freeze is needed. `lp spec check` must report "spec layer ok" at the end.
+re-freeze is needed; `lp spec stamp` wraps the text at 100 columns. `lp spec check` must
+report "spec layer ok" at the end.

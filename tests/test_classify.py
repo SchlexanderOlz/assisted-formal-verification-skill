@@ -188,3 +188,17 @@ def test_html_escapes_in_agent_answers_are_undone():
     assert clean["cards"][0]["then"] == "x >= 1 && y < 2"
     assert clean["cards"][0]["lean"] == "a > b"
     assert n == 2 and clean["cards"][0]["n"] == 3
+
+
+def test_review_shows_what_is_proven_near_the_top():
+    from lpkit.review import proven_section
+    units = [{"name": "u", "statements": [
+        {"name": "Spec.U.narrow", "kind": "property", "proof": {"status": "open"}, "assumes": ["valid ranges"],
+         "back_translation": {"text": "Exactly 24 h before: free."}, "not_covered": ["parsing"]},
+        {"name": "Spec.U.full", "kind": "full_functional", "proof": {"status": "proven"}, "assumes": ["valid ranges"],
+         "back_translation": {"text": "Every valid input: the fee table."}}]}]
+    out = "\n".join(proven_section(units, 14))
+    assert out.index("**Full spec:** Every valid input") < out.index("Exactly 24 h")  # full spec first
+    assert "*proven* `full`" in out and "*NOT proven (open item)* `narrow`" in out and "Not covered: parsing" in out
+    assert out.count("valid ranges") == 1
+    assert "nothing is proven yet" in "\n".join(proven_section([{"name": "u", "statements": []}], 6))
