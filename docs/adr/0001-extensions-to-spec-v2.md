@@ -121,6 +121,13 @@ choices the plugin makes; each is general (not tied to a fixture) and can be rev
     live in a notes vault outside the repository, and a general skill can't assume where a
     project keeps its intent.
 
+24. **Agent 2 finds rules, it never makes its own.** Every card restates a rule a source states;
+    no cards for properties Agent 2 works out itself (bounds, percentages, ranges, monotonicity).
+    Such a card adds nothing the rule cards don't already give, and a derived one is easily wrong:
+    in 2 of 4 booking-core runs Agent 2 claimed "at least 90 % of the list price", which half-up
+    rounding breaks; the main agent dropped it as `unwanted`, which put noise on the clean control.
+    The only card without a business source is the `panic-free` card.
+
 ## Open
 - Token caps per unit (spec §11) can't be measured from inside a session; the eval harness
   measures cost per run and per unit. Inside the skill the caps are proof attempts and loop rounds.

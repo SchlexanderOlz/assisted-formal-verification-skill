@@ -30,9 +30,14 @@ it **should guarantee**, according to the sources.
    just mention the topic. Confidence says how the guarantee is backed:
    - `high`: a source states it in so many words;
    - `medium`: it follows from several sources together;
-   - `low`: no source states it; you derived it from the name, the types, the function's
-     purpose or common practice. Say so in the reason. A `low` card never counts as a bug on
-     its own: if the code differs, the owner is asked.
+   - `low`: only the function's name or docstring hints at the rule, loosely. Say so in the
+     reason. A `low` card never counts as a bug on its own: if the code differs, the owner is
+     asked.
+   You find the rules; you never make your own. No card for a property you worked out yourself
+   from the stated rules: bounds, percentages, ranges, "at least" / "at most" results,
+   monotonicity, sums. Such properties follow from the rule cards, and a derived one is easily
+   wrong (rounding breaks most of them). The one card without a business source is the
+   `panic-free` card: for every valid input the function returns, without error or overflow.
 2. **Newer beats older.** Decisions are dated. When sources disagree, the newest explicit
    decision wins over older decisions, docs, FAQ, site text and docstrings. Write the card
    from the winning source and record the disagreement in `source_conflicts`.
@@ -40,7 +45,7 @@ it **should guarantee**, according to the sources.
    full spec, mark such points explicitly as `unspecified by the sources` instead of guessing.
    Completeness ("every …", "all …"), the order of results, uniqueness, a limit (or no limit)
    on the number of results, tie-breaking and rounding are details too: claim them only when
-   a source does. Every such point you had to fill in to make the full spec determine the
+   a source does. In the full spec, write out only what the sources determine. Every such point you had to fill in to make the full spec determine the
    output goes into the card's `assumed` list. An `assumed` item is a **choice no source makes**:
    another reasonable implementation of the same sources would give a different output there.
    Each item goes to the owner as a question, so leave out what is not a choice: unit
