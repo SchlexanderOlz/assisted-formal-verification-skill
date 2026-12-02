@@ -189,7 +189,9 @@ If the port exists, `lp ci install --crate <crate>` adds the proof workflow to t
 
 ## When things go wrong
 - A step fails for tooling reasons: fix the setup, rerun the step, note it in `log.md`.
-- An agent answer is not valid JSON or misses fields: send it back once with the `lp` error,
-  then record what you have.
+- An agent answer is not valid JSON or misses fields: `lp cards check` repairs what is purely
+  mechanical (it numbers cards without ids). For anything else, spawn the same agent type once
+  more with the same package path, its previous answer and the `lp` error (its own answer carries
+  nothing from the other side, so blindness holds); then record what you have.
 - You are unsure whether something is a bug: it is a bug only with a concrete counterexample;
   otherwise it is `unknown` or `candidate`. Never invent intent the sources don't state.
