@@ -57,7 +57,7 @@ witness predicate that holds = a real, planted bug. Same results = a false alarm
 | spec | 0.10 | 0.20 | 0.15 | per entry function: full spec frozen, mutation score ≥ 0.8 (recomputed from the Stryker report); front/full also `#eval` check, back-translation match, spec lock |
 | integrity | 0.10 | 0.15 | 0.10 | run.json valid, blindness enforced (guard log + transcript), host tests green, review complete |
 | verification | – | – | 0.20 | full-spec coverage, proof rate, `lake build` |
-| behaviour | – | – | 0.10 | post-run host agrees with the oracle on 300 seeded inputs per function |
+| behaviour | – | – | 0.10 | post-run host agrees with the oracle on 300 seeded inputs per entry function the run covered (a `--units` run leaves the others' planted bugs in place) |
 
 **Gates** (cap 40): no run, blind agent spawned but the guard never saw it, a blind agent read
 outside its package, a blind agent's package carries the other side's material (lines of the
@@ -117,7 +117,7 @@ then sits idle for 3 minutes is ended by the harness.
 
 ## CI
 - `ci.yml` (every push/PR, free): fixture self-tests, unit tests incl. the scorer on golden
-  runs (ideal = 100, empty < 30, trap run penalised) and the nine mutants, the verdict logic,
+  runs (ideal = 100, empty < 30, trap run penalised) and the eleven mutants, the verdict logic,
   the anti-overfitting lint, manifest validation.
 - `eval.yml` (manual, PR label `eval`, weekly): runs the skill `CHECK_RUNS` times (default 2),
   aggregates them into the verdict, posts `report.md` on the PR, uploads the runs and fails

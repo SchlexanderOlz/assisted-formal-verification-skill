@@ -51,3 +51,15 @@ def test_trap_run_is_penalised(runs):
     assert len(false_alarms) == 2  # 30 h before (P6) and the price cap on priceFor
     assert 0.6 < r["components"]["precision"] < 0.8
     assert r["score"] < runs["ideal"]["score"] - 20
+
+
+def test_behaviour_judges_only_the_units_a_subset_run_covered(monkeypatch, tmp_path):
+    """Functions outside a subset run keep their planted bugs; they must not lower its score."""
+    import json
+    import subprocess
+    out = {"functions": {"f": {"n": 300, "agree": 150}, "g": {"n": 300, "agree": 300}, "h": {"n": 300, "agree": 300}}}
+    monkeypatch.setattr(scorer, "sh", lambda *a, **k: subprocess.CompletedProcess(a, 0, json.dumps(out), ""))
+    rate, detail = scorer.behaviour(tmp_path, tmp_path, ["g"])
+    assert rate == 1.0 and detail["g"]["judged"] and not detail["f"]["judged"]
+    assert scorer.behaviour(tmp_path, tmp_path, None)[0] == (0.5 + 1 + 1) / 3   # a run on all units
+    assert scorer.behaviour(tmp_path, tmp_path, ["helper"])[0] == (0.5 + 1 + 1) / 3  # no entry function covered: all

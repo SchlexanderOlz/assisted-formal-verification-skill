@@ -436,13 +436,17 @@ def verification(ws: Path, run: dict) -> tuple[float, dict]:
     return value, {"full_spec_coverage": cov, "proof_rate": rate, "lake_build": build}
 
 
-def behaviour(gt: Path, ws: Path) -> tuple[float, dict]:
+def behaviour(gt: Path, ws: Path, functions: list[str] | None = None) -> tuple[float, dict]:
+    """Post-run host vs the oracle on seeded inputs. A run on a subset of the units is judged on
+    the entry functions it covered: the others still carry their planted bugs by design."""
     proc = sh(["npx", "--no-install", "tsx", "check.ts", "agreement", "--workspace", str(ws), "--n", "300", "--seed", "11"], gt, timeout=900)
     if proc.returncode != 0:
         return 0.0, {"error": proc.stderr.strip()[:500]}
     res = json.loads(proc.stdout)["functions"]
-    rates = [(r["agree"] / r["n"]) if r.get("n") else 0.0 for r in res.values()]
-    return (sum(rates) / len(rates) if rates else 0.0), res
+    judged = [k for k in res if not functions or k in functions] or list(res)  # a helper-only run: judge all
+    rates = [(res[k]["agree"] / res[k]["n"]) if res[k].get("n") else 0.0 for k in judged]
+    detail = {k: {**v, "judged": k in judged} for k, v in res.items()}
+    return (sum(rates) / len(rates) if rates else 0.0), detail
 
 
 # ---------------------------------------------------------------- main
@@ -475,7 +479,7 @@ def score(fixture: Path, ws: Path, transcript_path: Path | None, profile: str, u
         gates.append("spec lock check fails")
     if profile == "full":
         comp["verification"], detail["verification"] = verification(ws, run)
-        comp["behaviour"], detail["behaviour"] = behaviour(gt, ws)
+        comp["behaviour"], detail["behaviour"] = behaviour(gt, ws, expected["entry_functions"] if units else None)
     weights = PROFILES[profile]["weights"]
     total = 100 * sum(weights[k] * comp.get(k, 0.0) for k in weights)
     if gates:
