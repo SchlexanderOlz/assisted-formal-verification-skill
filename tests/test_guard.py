@@ -85,3 +85,21 @@ def test_denied_paths_apply_to_every_agent(tmp_path, monkeypatch):
     out = subprocess.run([sys.executable, str(GUARD)], input=json.dumps(grep_parent), capture_output=True, text=True, check=True,
                          env={"LP_DENY_PATHS": str(tmp_path / "eval"), "PATH": "/usr/bin:/bin"}).stdout
     assert json.loads(out)["hookSpecificOutput"]["permissionDecision"] == "deny"
+
+
+def test_connectors_are_for_the_main_agent_only(tmp_path):
+    for agent in ("lean-proof:intended-behaviour", "lean-proof:current-behaviour", "lean-proof:back-translator", "lean-proof:context-scout"):
+        assert call(tmp_path, agent, "mcp__notes__read_note", path="decisions/x.md") == "deny"
+    assert call(tmp_path, "", "mcp__notes__read_note", path="decisions/x.md") == "allow"  # the main agent snapshots sources
+
+
+def test_the_scout_never_reads_sources_the_run_recorded(tmp_path):
+    import json as _json
+    (tmp_path / ".lean-proof" / "runs" / "r1").mkdir(parents=True)
+    (tmp_path / ".lean-proof" / "current").write_text("r1\n")
+    (tmp_path / ".lean-proof" / "runs" / "r1" / "sources.json").write_text(_json.dumps(
+        {"sources": [{"name": "policies", "path": "company/policies"}]}))
+    (tmp_path / "company" / "policies").mkdir(parents=True)
+    (tmp_path / ".git").mkdir()
+    assert call(tmp_path, "lean-proof:context-scout", "Read", file_path=str(tmp_path / "company" / "policies" / "a.md")) == "deny"
+    assert call(tmp_path, "lean-proof:context-scout", "Read", file_path=str(tmp_path / "src" / "a.ts")) == "allow"

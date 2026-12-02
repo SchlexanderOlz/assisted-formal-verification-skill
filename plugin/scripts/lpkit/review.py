@@ -86,6 +86,28 @@ def proven_section(units: list[dict], through_step: object) -> list[str]:
     return out
 
 
+def sources_section(rec: dict | None) -> list[str]:
+    """Which sources of truth Agent 2 read, where they came from, and what was left out."""
+    out = ["## Sources of truth", ""]
+    for c in (rec or {}).get("connectors", []):
+        if c["connector"] in ("none", "off"):
+            out += [f"Connectors: {c['result']}.", ""]
+        else:
+            q = ", ".join(f"“{x}”" for x in c.get("queries", []))
+            out += [f"Connector `{c['connector']}` searched" + (f" for {q}" if q else "") + f": {c['result']}.", ""]
+    if not rec or not rec.get("sources"):
+        return out + ["No sources were recorded for this run (`lp sources`); Agent 2 read the configured "
+                      "`[intent] sources` of `verification/lean-proof.toml`.", ""]
+    who = {"owner": "named by you", "scan": "found by the scout", "config": "from the config"}
+    out += ["| Source | From | Files | Newest date | Why |", "|---|---|---|---|---|"]
+    for x in rec["sources"]:
+        out.append(f"| `{x['name']}` ({who.get(x.get('given_by'), x.get('given_by'))}) | {x.get('origin', '')} | "
+                   f"{x.get('files', '?')} | {x.get('newest') or 'none found'} | {x.get('reason', '')} |")
+    if rec.get("skipped"):
+        out += ["", "Not used:", ""] + [f"- `{x['path']}`: {x['reason']}" for x in rec["skipped"]]
+    return out + [""]
+
+
 def render(rdir: Path) -> str:
     run = load_json(rdir / "run.json")
     m = run["metrics"]
@@ -119,6 +141,7 @@ def render(rdir: Path) -> str:
             out += ["", "Not selected:", ""]
             out += [f"- {c['name']} (`{c['file']}`): {c.get('reason', '')}" for c in skipped]
         out.append("")
+    out += sources_section(run.get("sources"))
     out += ["## Needs your decision", ""]
     for key, title, explain in SECTIONS:
         rows = [(u, g) for u in units for g in review_groups(u.get("outcomes", [])) if g[0]["outcome"] == key]

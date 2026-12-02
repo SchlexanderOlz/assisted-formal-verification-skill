@@ -1,7 +1,7 @@
 ---
 name: verify
 description: Formally verify critical pure business logic of a host codebase (e.g. TypeScript) within a repo scope. Selects the business-critical functions in the scope, lets two blind agents describe their current and intended behaviour, filters conflicts with property tests and mutation testing, freezes the agreed statements in Lean 4, ports the logic to a pure Rust core and proves it via Charon + Aeneas, and gives the owner one plain-language review document. Use when the user asks to formally verify, prove or lock down business logic with Lean, or runs /lean-proof:verify.
-argument-hint: "[scope path ...] [--unit name ...] [--max-units N] [--through-step N] [--careful] [--no-interrupt]"
+argument-hint: "[scope path ...] [--unit name ...] [--source path|connector:location ...] [--no-connectors] [--max-units N] [--through-step N] [--careful] [--no-interrupt]"
 ---
 
 # lean-proof: verify
@@ -18,6 +18,11 @@ Arguments: `$ARGUMENTS`
   inside it yourself (step S). An argument that is not a path in the repository but names a
   function is a unit name, as if given with `--unit`.
 - `--unit <name>` (repeatable): verify exactly these entry functions; skips step S.
+- `--source <path>` or `--source <connector>:<location>` (repeatable): a source of truth the owner
+  names (a folder in or outside the repository, or a place in a connected notes vault, wiki or
+  drive). The repository is scanned and connectors are searched in any case
+  (`references/sources.md`); named sources are always used.
+- `--no-connectors`: don't search connectors; only the repository and named sources.
 - `--max-units N`: at most N entry functions from step S (default 5); the others are listed in
   the review as next candidates.
 - `--through-step N`: stop after step N (e.g. 9 = everything before the Rust port). Record
@@ -66,7 +71,7 @@ Arguments: `$ARGUMENTS`
   `lean-proof:prover` (Opus). Agents 1 and 2 of a unit run **in parallel**.
 - References (read the one for the step you are on, not all at once):
   `references/run-layout.md` (directory layout and every file format — read first),
-  `references/scope.md`, `references/step0-extract.md`, `references/property-tests.md`, `references/mutation.md`,
+  `references/sources.md`, `references/scope.md`, `references/step0-extract.md`, `references/property-tests.md`, `references/mutation.md`,
   `references/lean-spec.md`, `references/toolchain.md`, `references/aeneas-proving.md`,
   `references/port.md`, `references/review.md`.
 
@@ -83,7 +88,11 @@ Arguments: `$ARGUMENTS`
    Keep `log.md` current: one line per step per unit (what you did, result). `lp` marks
    steps 1–6 and 8 as done when their command succeeds; mark the others yourself with
    `lp unit set <unit> --step N=done|skipped|failed|cap_hit`.
-4. Initial run or explicit task → `lp spec unlock --run <run>`.
+4. **Sources of truth** (`references/sources.md`): the owner's `--source`s and config entries,
+   `lp sources scan` of the repository, and a search of the session's notes/wiki/docs connectors
+   (default on). Record each with `lp sources add` / `skip` / `connector`; Agent 2's package is
+   built from this record and the review lists it.
+5. Initial run or explicit task → `lp spec unlock --run <run>`.
 
 ## Step S: from the scope to units (`references/scope.md`)
 Skip it when units were given. `lp scope --run <run>` lists every function in the scope's

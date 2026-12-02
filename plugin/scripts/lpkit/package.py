@@ -14,6 +14,7 @@ import subprocess
 from pathlib import Path
 
 from . import spec as speclib
+from . import sources as sourceslib
 from .common import die, dump_json, load_json, rel
 
 TS_SUFFIXES = (".ts", ".tsx", ".mts", ".cts")
@@ -109,7 +110,8 @@ def build(root: Path, cfg: dict, rdir: Path, unit: str, role: str, scout_file: P
     if not sig.is_file():
         die(f"write {rel(root, sig)} (step 1) before building packages")
     scout = load_json(scout_file or udir / "scout.json", {})
-    sources = list(cfg["intent"]["sources"])
+    labelled = sourceslib.intent_sources(cfg, rdir)
+    sources = [path for _, path in labelled]
     dest = udir / "packages" / role
     if dest.exists():
         shutil.rmtree(dest)
@@ -193,11 +195,11 @@ def build(root: Path, cfg: dict, rdir: Path, unit: str, role: str, scout_file: P
             written.append(str(out))
         # intent sources, copied verbatim
         rows = []
-        for s in sources:
+        for label, s in labelled:
             src = root / s
             if not src.exists():
                 continue
-            target = dest / "intent" / s
+            target = dest / "intent" / label
             if src.is_dir():
                 shutil.copytree(src, target, dirs_exist_ok=True)
                 count = sum(1 for p in target.rglob("*") if p.is_file())
@@ -205,7 +207,7 @@ def build(root: Path, cfg: dict, rdir: Path, unit: str, role: str, scout_file: P
                 target.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(src, target)
                 count = 1
-            rows.append(f"| `intent/{s}` | {count} | {newest_date(src) or 'unknown'} |")
+            rows.append(f"| `intent/{label}` | {count} | {newest_date(src) or 'unknown'} |")
             written += [str(p) for p in sorted(target.rglob('*')) if p.is_file()] if target.is_dir() else [str(target)]
         urls = cfg["intent"].get("site_urls") or []
         (dest / "sources.md").write_text(

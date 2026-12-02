@@ -346,6 +346,7 @@ def assemble(root: Path, cfg: dict, rdir: Path) -> dict:
         "caps": conf.get("caps"),
         "scope": conf.get("scope"),
         "review": conf.get("review", "focused"),
+        "sources": load_json(rdir / "sources.json", None),
         "selection": load_json(rdir / "selection.json", None),
         "units": units,
         "open_items": open_items,

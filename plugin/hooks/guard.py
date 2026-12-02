@@ -78,19 +78,31 @@ def find_root(cwd: str) -> str:
         d = parent
 
 
+def run_sources(root: str) -> list[str]:
+    """Paths the current run recorded as sources of truth (`lp sources`), snapshots included."""
+    try:
+        with open(os.path.join(root, ".lean-proof", "current"), encoding="utf-8") as fh:
+            run = fh.read().strip()
+        with open(os.path.join(root, ".lean-proof", "runs", run, "sources.json"), encoding="utf-8") as fh:
+            return [s["path"] for s in json.load(fh).get("sources", []) if s.get("path")]
+    except Exception:
+        return []
+
+
 def intent_sources(root: str) -> list[str]:
     path = os.path.join(root, "verification", "lean-proof.toml")
+    extra = run_sources(root)
     try:
         import tomllib
 
         with open(path, "rb") as fh:
             cfg = tomllib.load(fh)
-        sources = cfg.get("intent", {}).get("sources")
-        if sources:
-            return list(sources) + ["README.md", "CLAUDE.md", "AGENTS.md"]
+        sources = [x for x in cfg.get("intent", {}).get("sources") or [] if ":" not in x]  # connector entries are no paths
+        if sources or extra:
+            return list(dict.fromkeys(sources + extra)) + ["README.md", "CLAUDE.md", "AGENTS.md"]
     except Exception:
         pass
-    return DEFAULT_INTENT
+    return list(dict.fromkeys(DEFAULT_INTENT + extra))
 
 
 def resolve(cwd: str, p: str) -> str:
@@ -204,6 +216,10 @@ def main() -> None:
     _LOG.update({"agent_type": data.get("agent_type"), "agent_id": data.get("agent_id"), "tool": tool, "cwd": cwd,
                  "paths": target_paths(tool, inp, cwd) or ([inp.get("command", "")[:200]] if tool == "Bash" else [inp.get("url", "")] if tool == "WebFetch" else [])})
     check_denied_paths(tool, inp, cwd)
+    if tool.startswith("mcp__") and role in ("current", "intended", "backtranslate", "scout"):
+        # connectors (notes vaults, wikis, code hosts) are read by the main agent, which snapshots what
+        # it uses into the run; a blind agent reaching one directly would bypass its package
+        decide("deny", f"lean-proof: the {role} agent may not use connectors; it reads only its package.")
     if role in ("current", "intended", "backtranslate"):
         check_blind(role, tool, inp, cwd)
     elif role == "scout":

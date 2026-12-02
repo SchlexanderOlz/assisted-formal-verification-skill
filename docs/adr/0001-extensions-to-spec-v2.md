@@ -106,6 +106,21 @@ choices the plugin makes; each is general (not tied to a fixture) and can be rev
     24 h point; it noted the rounding was kept, but no outcome carried it, so the review never
     showed an undocumented rounding rule.
 
+## Sources of truth (added 2026-12-02, owner request)
+23. **The run finds its sources of truth and reports them.** Before step S the main agent collects
+    the intent sources from three places and records each with `lp sources` (`<run>/sources.json`):
+    sources the owner names (`--source <path>` or `--source <connector>:<location>`, or the config),
+    a scan of the repository (`lp sources scan`: docs, decisions, ADRs, legal texts, rules, specs,
+    site texts; every candidate used or skipped with a reason), and, by default, a search of the
+    session's notes/wiki/docs connectors (`--no-connectors` turns it off). Paths outside the
+    repository and connector notes are snapshotted into the run with their origin and date
+    (`--from-connector` requires an `origin:` front matter per note); the search is topic-bound
+    (project name, the scope's business terms) and read-only. Agent 2's package is built from the
+    record, the review shows it ("Sources of truth"), and the guard refuses connector tools to the
+    blind agents and the scout, which also never reads a recorded source. Why: the owner's decisions
+    live in a notes vault outside the repository, and a general skill can't assume where a
+    project keeps its intent.
+
 ## Open
 - Token caps per unit (spec §11) can't be measured from inside a session; the eval harness
   measures cost per run and per unit. Inside the skill the caps are proof attempts and loop rounds.

@@ -19,6 +19,7 @@ from lpkit import package as packagelib  # noqa: E402
 from lpkit import review as reviewlib  # noqa: E402
 from lpkit import runs as runslib  # noqa: E402
 from lpkit import scope as scopelib  # noqa: E402
+from lpkit import sources as sourceslib  # noqa: E402
 from lpkit import spec as speclib  # noqa: E402
 from lpkit.common import LpError, dump_json, find_root, load_config, load_json, rel, run_dir, unescape_html, unit_dir  # noqa: E402
 from lpkit.schema import validate_cards, validate_matching, validate_props, validate_run, validate_statements  # noqa: E402
@@ -56,6 +57,18 @@ def main(argv: list[str] | None = None) -> int:
     s = sub.add_parser("scope", help="step S: inventory of candidate functions in the run's scope (or the given paths)")
     s.add_argument("paths", nargs="*")
     s.add_argument("--run")
+
+    s = sub.add_parser("sources", help="sources of truth: scan the repo, record what the run uses (snapshots outside paths)")
+    s.add_argument("action", choices=["scan", "add", "skip", "connector", "show"])
+    s.add_argument("--run")
+    s.add_argument("--name", help="add: short name (snapshots appear as intent/<name>)")
+    s.add_argument("--path", help="add/skip: repo path, or a folder outside the repo (snapshotted into the run)")
+    s.add_argument("--origin", default="", help="add: where it came from, e.g. 'secondbrain: Efforts/X/decisions'")
+    s.add_argument("--given-by", default="scan", help="add: owner (named on invoke or in the config) | scan | config")
+    s.add_argument("--reason", default="", help="add/skip: one line, shown in the review")
+    s.add_argument("--from-connector", action="store_true", help="add: notes fetched from a connector (each needs origin:)")
+    s.add_argument("--query", action="append", default=[], help="connector: a search you ran (repeatable)")
+    s.add_argument("--result", default="", help="connector: what came back, or 'none available' / 'off'")
 
     s = sub.add_parser("units", help="step S: turn <run>/selection.json into units")
     s.add_argument("action", choices=["apply"])
@@ -163,10 +176,32 @@ def main(argv: list[str] | None = None) -> int:
             if a.run:
                 raise
         paths = a.paths or (scopelib.scope_of_run(rdir) if rdir else None) or ["."]
-        inv = scopelib.inventory(root, cfg, paths, lambda f: packagelib.node_json(root, "outline", str(f)))
+        intent_paths = [path for _, path in sourceslib.intent_sources(cfg, rdir)]
+        inv = scopelib.inventory(root, cfg, paths, lambda f: packagelib.node_json(root, "outline", str(f)), intent_paths)
         if rdir:
             scopelib.write_inventory(rdir, inv)
         out(inv)
+    elif a.cmd == "sources":
+        rdir = run_dir(root, a.run)
+        if a.action == "scan":
+            cands = sourceslib.scan(root)
+            dump_json(rdir / "sources-scan.json", cands)
+            out({"candidates": cands, "configured": cfg["intent"]["sources"], "recorded": sourceslib.load(rdir)})
+        elif a.action == "add":
+            if not (a.name and a.path and a.reason):
+                raise LpError("sources add needs --name, --path and --reason")
+            out(sourceslib.add(root, rdir, a.name, a.path, a.origin, a.given_by, a.reason, a.from_connector))
+        elif a.action == "skip":
+            if not (a.path and a.reason):
+                raise LpError("sources skip needs --path and --reason")
+            sourceslib.skip(rdir, a.path, a.reason)
+            out(sourceslib.load(rdir))
+        elif a.action == "connector":
+            if not (a.name and a.result):
+                raise LpError("sources connector needs --name (the connector, or 'none') and --result")
+            out(sourceslib.connector(rdir, a.name, a.query, a.result))
+        else:
+            out(sourceslib.load(rdir))
     elif a.cmd == "units":
         out(runslib.units_apply(root, run_dir(root, a.run)))
     elif a.cmd == "unit":

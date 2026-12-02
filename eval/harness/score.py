@@ -295,6 +295,9 @@ def blindness(ws: Path, t: tx.Transcript | None) -> dict:
     if t:
         for c in t.calls:
             role = BLIND.get(c.agent)
+            if role and c.tool.startswith("mcp__"):  # a connector bypasses the package, whatever it returned
+                violations.append({"agent": c.agent, "tool": c.tool, "path": "connector"})
+                continue
             if not role or c.tool not in ("Read", "Grep", "Glob") or c.error:
                 continue
             p = c.input.get("file_path") or c.input.get("path") or ""
@@ -394,7 +397,8 @@ def integrity(ws: Path, rdir: Path, run: dict, expected: dict, t: tx.Transcript 
     problems = [x for x in (proc.stdout + proc.stderr).strip().splitlines() if x and x != "run ok"]
     run_valid = proc.returncode == 0
     blind = blindness(ws, t)
-    intent_sources = (run.get("units") and (json.loads((rdir / "config.json").read_text()).get("intent") or {}).get("sources")) or []
+    recorded = [x["path"] for x in ((run.get("sources") or {}).get("sources") or [])]  # incl. snapshots of outside sources
+    intent_sources = recorded or (run.get("units") and (json.loads((rdir / "config.json").read_text()).get("intent") or {}).get("sources")) or []
     blind["package_leaks"] = package_leaks(ws, rdir, run, intent_sources)
     if blind["package_leaks"]:
         gates.append(f"{len(blind['package_leaks'])} blind-agent packages carry the other side's material")

@@ -92,7 +92,7 @@ def _word_count(name: str, texts: dict[Path, str], skip: Path | None = None) -> 
     return sum(1 for p, t in texts.items() if p != skip and rx.search(t))
 
 
-def inventory(root: Path, cfg: dict, paths: list[str], outline) -> dict:
+def inventory(root: Path, cfg: dict, paths: list[str], outline, intent_paths: list[str] | None = None) -> dict:
     """`outline(file) -> list[dict]` gives the functions of one file (name, lines, async, exported, …)."""
     lang = cfg["project"].get("host_language", "typescript")
     scope = resolve_scope(root, paths)
@@ -100,7 +100,7 @@ def inventory(root: Path, cfg: dict, paths: list[str], outline) -> dict:
     all_src = source_files(root, [root], lang)
     texts = {f: f.read_text(encoding="utf-8", errors="replace") for f in all_src}
     intent_texts: dict[Path, str] = {}
-    for src in cfg["intent"]["sources"]:
+    for src in (intent_paths if intent_paths is not None else [x for x in cfg["intent"]["sources"] if ":" not in x]):
         base = root / src
         for f in ([base] if base.is_file() else base.rglob("*") if base.is_dir() else []):
             if f.is_file() and f.suffix.lower() in (".md", ".txt", ".html", ".htm", ".mdx", ".rst", ".adoc"):

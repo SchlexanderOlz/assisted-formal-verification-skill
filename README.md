@@ -17,7 +17,9 @@ Spec: [`docs/spec.md`](docs/spec.md).
 /plugin install lean-proof@assisted-formal-verification
 ```
 Then, in the host repository: `/lean-proof:verify [scope …]`, e.g. `/lean-proof:verify src/payments`
-(the skill selects the business-critical functions in the scope; `--unit <name>` pins them). Steps 7–11 need the Lean
+(the skill selects the business-critical functions in the scope; `--unit <name>` pins them). It finds the
+sources of truth in the repository and, by default, in connected notes/wiki/docs tools; `--source <path|connector:location>`
+names more, `--no-connectors` turns the connector search off. Steps 7–11 need the Lean
 toolchain: `bash plugin/toolchain/install.sh` from this repo, then `source plugin/toolchain/env.sh`
 (the skill vendors both into the host repo with `lp ci install`).
 

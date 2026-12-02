@@ -15,13 +15,16 @@ you, never as a guess. The authoritative spec is [`spec.md`](spec.md); additions
 ## Invoking it
 
 ```
-/lean-proof:verify [scope ...] [--unit <name> ...] [--max-units N] [--through-step N] [--careful] [--no-interrupt]
+/lean-proof:verify [scope ...] [--unit <name> ...] [--source <path|connector:location> ...] [--no-connectors]
+                   [--max-units N] [--through-step N] [--careful] [--no-interrupt]
 ```
 
 | Argument | Meaning |
 |---|---|
 | `scope` | Paths or globs inside the repository (`src/payments`, `lib/**/*.ts`). Default: the whole repository. The skill picks the units inside it. |
 | `--unit <name>` | Verify exactly these functions and skip the selection. |
+| `--source …` | A source of truth you name: a folder in or outside the repository, or a place in a connected notes vault, wiki or drive (`secondbrain:Projects/Shop/decisions`). Always used. |
+| `--no-connectors` | Don't search connectors. By default the skill searches connected notes/wiki/docs tools for the project's decisions and rules, besides scanning the repository. |
 | `--max-units N` | At most N entry functions from the selection (default 5). |
 | `--through-step N` | Stop after step N: 6 = findings only, 9 = frozen Lean spec, 14 = everything. |
 | `--careful` | Ask about every behaviour no source confirms. Default: you are asked only where a source and the code disagree; the rest is kept as the code does it and listed. Proofs are the same either way. |
@@ -70,6 +73,12 @@ flowchart LR
   L -. "--through-step 9" .-> R
 ```
 </details>
+
+**Sources of truth.** Before anything else the skill collects what states the intended
+behaviour: the sources you name, a scan of the repository (docs, decisions, legal texts, rules,
+site texts) and, by default, a topic-bound search of your connected notes, wiki or docs tools.
+Notes from outside the repository are copied into the run with their origin and date, so the
+review can list exactly what Agent 2 read, and what was left out and why.
 
 **Step S, choosing units.** `lp scope` lists every function in the scope with its size, its
 IO, where it is used and how much the intent sources talk about its topic. The main agent
