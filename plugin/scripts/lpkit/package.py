@@ -32,6 +32,12 @@ def node_json(root: Path, *args: str) -> object:
     return json.loads(proc.stdout) if args[0] != "strip" else proc.stdout
 
 
+def _ident(name: object) -> str:
+    """The function name a scout gave, without decorations: "f (calls g)" -> "f"."""
+    m = re.match(r"\s*([A-Za-z_$][\w$]*)", str(name or ""))
+    return m.group(1) if m else ""
+
+
 def is_intent(relpath: str, sources: list[str]) -> bool:
     p = relpath.lstrip("./")
     if Path(p).name in ALWAYS_INTENT:
@@ -146,10 +152,22 @@ def build(root: Path, cfg: dict, rdir: Path, unit: str, role: str, scout_file: P
                 written.append(str(out))
             else:
                 written.append(f"(not stripped, write by hand) {f}")
-        # call sites of the entry function (and of the pure core), never the unit itself or tests
+        # call sites of the entry function (and of the pure core), never the unit itself or tests.
+        # After step 0 the entry function is the loader that calls the pure core: its body is the
+        # unit's own code, so any call site overlapping the unit's lines is left out, whatever the
+        # scout called it ("f (calls g)" must not slip through a name check).
         sites: list[dict] = []
         names = {n for n in (host.get("name"), pure.get("name")) if n}
+        own: list[tuple[str, int, int]] = []
+        if pure.get("file") and _lines(pure.get("lines")):
+            own.append((pure["file"], *_lines(pure["lines"])))
         if host.get("file", "").endswith(TS_SUFFIXES):
+            try:
+                for o in node_json(root, "outline", str(root / host["file"])):  # type: ignore[union-attr]
+                    if o.get("name") in names and _lines(o.get("lines")):
+                        own.append((host["file"], *_lines(o["lines"])))
+            except RuntimeError:
+                pass
             for n in names:
                 try:
                     sites += node_json(root, "callsites", n)  # type: ignore[operator]
@@ -158,8 +176,10 @@ def build(root: Path, cfg: dict, rdir: Path, unit: str, role: str, scout_file: P
         sites += [s for s in scout.get("call_sites", []) if isinstance(s, dict)]
         seen = set()
         for s in sites:
-            f, fn, lines = s.get("file"), s.get("function"), _lines(s.get("lines"))
+            f, fn, lines = s.get("file"), _ident(s.get("function")), _lines(s.get("lines"))
             if not f or not lines or fn in names or is_test(f) or is_intent(f, sources):
+                continue
+            if any(f == of and lines[0] <= hi and lines[1] >= lo for of, lo, hi in own):
                 continue
             key = (f, fn)
             if key in seen or not (root / f).is_file():

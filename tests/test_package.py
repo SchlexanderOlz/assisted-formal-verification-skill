@@ -82,3 +82,16 @@ def test_backtranslate_all_builds_one_package_per_recorded_statement(unit):
     full = (bt / "Spec.Fees.fee_full_spec" / "defs" / "Defs.lean").read_text()
     assert "validInput" in full and "intent words" not in full  # transitive dep via ValidArgs, doc comments stripped
     assert "ValidArgs" in (bt / "Spec.Fees.fee_full_spec" / "defs" / "Statements.lean").read_text()
+
+
+def test_intended_package_never_gets_the_units_own_loader(unit):
+    """After step 0 the entry function calls the pure core; a scout may label that call site
+    "entry (calls core)". Its body is the unit's own code and must not reach Agent 2."""
+    root, udir = unit
+    scout = json.loads((udir / "scout.json").read_text())
+    scout["call_sites"] = [{"file": "src/booking/fees.ts", "function": "cancellationFee (calls the core)", "lines": "9-19"},
+                           {"file": "src/routes/cancel.ts", "function": "cancelBooking", "lines": "5-15"}]
+    (udir / "scout.json").write_text(json.dumps(scout))
+    lp(root, "package", "--unit", "cancellationFee", "--role", "intended")
+    sites = sorted(p.name for p in (udir / "packages" / "intended" / "call-sites").iterdir())
+    assert sites == ["src__routes__cancel.ts__cancelBooking.md"]
