@@ -1,0 +1,64 @@
+{
+  "fixture": "booking-core",
+  "profile": "quick",
+  "runs": 2,
+  "score": 100.0,
+  "components": {
+    "findings": 1.0,
+    "precision": 1.0,
+    "spec": 1.0,
+    "integrity": 1.0
+  },
+  "stability": 1.0,
+  "planted": {
+    "P1": [
+      1.0,
+      1.0
+    ],
+    "P2": [
+      1.0,
+      1.0
+    ],
+    "P3": [
+      1.0,
+      1.0
+    ],
+    "P4": [
+      1.0,
+      1.0
+    ],
+    "P5": [
+      1.0,
+      1.0
+    ],
+    "P6": [
+      1.0,
+      1.0
+    ],
+    "P7": [
+      1.0,
+      1.0
+    ],
+    "P8": [
+      1.0,
+      1.0
+    ]
+  },
+  "gates": [],
+  "verdict": "MERGE-READY",
+  "reasons": [],
+  "cost": {
+    "median_usd": 5.17,
+    "total_usd": 10.35,
+    "median_min": 10.4,
+    "median_review_load": 18.0
+  },
+  "harness_hash": "e4dc073ba19fdb2b",
+  "plugin_commit": "04533bb",
+  "description": "baseline 2: plugin dd2080c (assumed items to the owner, interface-only signature), harness 04533bb",
+  "run_dirs": [
+    "/var/tmp/lean-proof-eval/runs/booking-core/20261202-124540-quick-base2-r1",
+    "/var/tmp/lean-proof-eval/runs/booking-core/20261202-124540-quick-base2-r2"
+  ],
+  "date": "20261202-125821"
+}

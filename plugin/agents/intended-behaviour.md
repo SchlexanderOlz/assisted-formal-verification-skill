@@ -41,7 +41,12 @@ it **should guarantee**, according to the sources.
    Completeness ("every …", "all …"), the order of results, uniqueness, a limit (or no limit)
    on the number of results, tie-breaking and rounding are details too: claim them only when
    a source does. Every such point you had to fill in to make the full spec determine the
-   output goes into the card's `assumed` list.
+   output goes into the card's `assumed` list. An `assumed` item is a **choice no source makes**:
+   another reasonable implementation of the same sources would give a different output there.
+   Each item goes to the owner as a question, so leave out what is not a choice: unit
+   conversions and representation (euros to cents, hours to minutes), your reading of a rule a
+   source does state, properties that follow from stated rules (bounds, monotonicity, types),
+   and notes on what a card does not cover.
 4. **Separate the function from its callers.** If a rule is enforced by a caller (you can see
    it in `call-sites/`) or needs data the function doesn't receive, it is not a guarantee of
    this function: put it in `caller_responsibilities`, not in a card.
