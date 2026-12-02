@@ -22,11 +22,27 @@ OWNER = {"only_current", "gap", "bug", "unknown", "unwanted"}
 
 INFERRED = ("Agent 2 inferred this without a source (confidence low) and the host behaves differently: "
             "no bug! without a source; the owner decides whether it should hold")
+ASSUMED = ("Agent 2 filled this in without a source (the card's `assumed` list) and the host does it: "
+           "current behaviour, not confirmed as intended")
 
 
 def _inferred(card: dict) -> bool:
     """A card Agent 2 marked low confidence: no source states it (ADR-0001 rule 14)."""
     return (card.get("confidence") or {}).get("level") == "low"
+
+
+def _assumed(card: dict) -> list[str]:
+    """Parts of an intended card that no source states (ADR-0001 rule 19)."""
+    return [s for a in (card.get("assumed") or []) if (s := str(a).strip())]
+
+
+def _with_assumed(note: str | None, card: dict) -> str | None:
+    items = _assumed(card)
+    if not items:
+        return note
+    extra = ("assumed without a source: " + "; ".join(items)
+             + ". The counterexample has to break a sourced part of the card, not one of these")
+    return f"{note}. {extra}" if note else extra
 
 
 def _text(card: dict) -> str:
@@ -66,10 +82,11 @@ def classify(unit: str, current: list[dict], intended: list[dict], matching: dic
         return r if r and r.get("status") == "fail" else None
 
     outcomes: list[dict] = []
-    seen: set[tuple[str, tuple[str, ...]]] = set()
+    seen: set[tuple[str, tuple[str, ...], str]] = set()
+    assumed_seen: set[str] = set()
 
     def add(outcome: str, cards: list[str], primary: dict, **extra: Any) -> None:
-        key = (outcome, tuple(sorted(cards)))
+        key = (outcome, tuple(sorted(cards)), str(extra.get("assumed") or ""))
         if key in seen:
             return
         seen.add(key)
@@ -86,6 +103,16 @@ def classify(unit: str, current: list[dict], intended: list[dict], matching: dic
         rec.update({k: v for k, v in extra.items() if v is not None})
         outcomes.append(rec)
 
+    def held(cards: list[str], icard: dict) -> None:
+        """The intended card holds on the host: what Agent 2 assumed is current behaviour, not intent."""
+        for a in _assumed(icard):
+            norm = " ".join(a.lower().split())
+            if norm in assumed_seen:
+                continue
+            assumed_seen.add(norm)
+            add("only_current", cards, {"when": icard.get("when", ""), "then": a}, assumed=a,
+                label="current behaviour, not confirmed as intended", note=ASSUMED)
+
     related_cur: set[str] = set()
     related_int: set[str] = set()
     for r in matching.get("relations", []):
@@ -99,20 +126,24 @@ def classify(unit: str, current: list[dict], intended: list[dict], matching: dic
                     note=f"{INFERRED} (Agent 1 card {c} claimed it too and was wrong)")
             elif fail:
                 add("bug", [i, c], inten[i], counterexample=fail.get("counterexample"), host_replay=fail.get("host_replay"),
-                    note=f"agreed card violated by the host: Agent 1 card {c} was wrong")
+                    note=_with_assumed(f"agreed card violated by the host: Agent 1 card {c} was wrong", inten[i]))
             else:
                 add("both", [c, i], inten[i])
+                held([c, i], inten[i])
         elif rel == "current_stronger":
             add("gap", [c, i], inten[i], prove=i, note=r.get("note") or f"{c} (current) is stronger than {i} (intended); the weaker one is proven")
+            if not fail:
+                held([c, i], inten[i])
         elif rel == "intended_stronger":
             if fail and _inferred(inten[i]):
                 add("gap", [c, i], cur[c], prove=c, counterexample=fail.get("counterexample"), host_replay=fail.get("host_replay"),
                     note=f"{i} (intended) is stronger than {c} (current); {INFERRED}. The weaker current card is proven")
             elif fail:
                 add("bug", [i, c], inten[i], counterexample=fail.get("counterexample"), host_replay=fail.get("host_replay"),
-                    note=f"intended card {i} is stronger than {c} and the host violates it")
+                    note=_with_assumed(f"intended card {i} is stronger than {c} and the host violates it", inten[i]))
             else:
                 add("gap", [c, i], cur[c], prove=c, note=r.get("note") or f"{i} (intended) is stronger than {c} (current); the weaker one is proven")
+                held([c, i], inten[i])
 
     for cid, card in cur.items():
         if cid in related_cur:
@@ -132,11 +163,13 @@ def classify(unit: str, current: list[dict], intended: list[dict], matching: dic
         elif res and res.get("status") == "fail" and _inferred(card):
             add("unknown", [iid], card, counterexample=res.get("counterexample"), host_replay=res.get("host_replay"), note=INFERRED)
         elif res and res.get("status") == "fail":
-            add("bug", [iid], card, counterexample=res.get("counterexample"), host_replay=res.get("host_replay"))
+            add("bug", [iid], card, counterexample=res.get("counterexample"), host_replay=res.get("host_replay"),
+                note=_with_assumed(None, card))
         elif chk.get("testable") is False or (res and res.get("status") == "untestable"):
             add("unknown", [iid], card, note=chk.get("reason"))
         elif res and res.get("status") == "pass":
             add("candidate", [iid], card)
+            held([iid], card)
         elif res and res.get("status") == "error":
             add("unknown", [iid], card, note=f"property test errored: {res.get('error', '')}".strip())
         else:

@@ -98,6 +98,30 @@ def test_inferred_intent_never_makes_a_bug():
     assert not got[("I3",)]["frozen"] and got[("I3",)]["owner_review"]
 
 
+def test_assumed_parts_of_holding_cards_go_to_the_owner():
+    """ADR-0001 rule 19: what Agent 2 filled in without a source is never sourced agreement."""
+    def assumed(c, *items):
+        return {**c, "assumed": list(items)}
+    cur = [card("C1"), card("C2")]
+    inten = [assumed(card("I1"), "odd prices round half up"),             # matched, holds
+             assumed(card("I2", full=True), "Odd prices round half up ", "no cap"),  # failing full spec
+             assumed(card("I3"), "results sorted by start")]              # intended only, holds
+    m = {"relations": [{"current": "C1", "intended": "I1", "relation": "match"},
+                       {"current": "C2", "intended": "I2", "relation": "intended_stronger"}],
+         "intended_checks": [{"card": "I3", "testable": True}]}
+    res = classify("u", cur, inten, m, props(I1="pass", I2="fail", I3="pass"))
+    kinds = sorted((o["outcome"], o.get("assumed", "")) for o in res)
+    assert ("both", "") in kinds and ("bug", "") in kinds and ("candidate", "") in kinds
+    oc = [o for o in res if o.get("assumed")]
+    assert [(o["outcome"], o["cards"], o["assumed"]) for o in oc] == [
+        ("only_current", ["C1", "I1"], "odd prices round half up"),
+        ("only_current", ["I3"], "results sorted by start")]
+    assert all(o["owner_review"] and o["frozen"] for o in oc)
+    assert oc[0]["summary"] == "When w: odd prices round half up"
+    bug = next(o for o in res if o["outcome"] == "bug")
+    assert "assumed without a source: Odd prices round half up; no cap" in bug["note"]  # failing card: no claim about the host
+
+
 def test_review_groups_merge_bugs_with_the_same_counterexample():
     from lpkit.metrics import review_groups
     os_ = [

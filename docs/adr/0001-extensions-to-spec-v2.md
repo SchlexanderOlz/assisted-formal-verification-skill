@@ -73,6 +73,21 @@ choices the plugin makes; each is general (not tied to a fixture) and can be rev
     reason (`selection.json`, shown in the review), and `lp units apply` creates the units.
     `--unit <name>` still pins units and skips step S.
 
+## Assumptions and the shared signature (added after the scope1 check, 2026-12-02)
+19. **What Agent 2 assumed is never sourced agreement.** Every item in an intended card's
+    `assumed` list becomes its own `only_current` outcome when the card holds on the host
+    (matched, a gap or a passing intended-only card), so the owner confirms it; the same item
+    named by several cards is one outcome. When the card fails, the items are written into the
+    bug!'s note: the counterexample has to break a sourced part. `lp classify` applies this.
+    Why: in the scope1 check Agent 2 marked the half-up rounding as assumed, and the pair
+    still came out as `both`, i.e. as agreed by the sources.
+20. **The shared signature describes the interface, not the behaviour.** `signature.md` goes to
+    both agents, so it holds names, types, units, how inputs are represented, valid input
+    ranges and the Rust signature, and nothing the code decides: no thresholds, rounding,
+    ordering, limits or output bounds. Why: the scope1 check's signature listed the code's
+    2 h / 24 h thresholds and its rounding under "Conventions", which handed Agent 2 current
+    behaviour.
+
 ## Open
 - Token caps per unit (spec §11) can't be measured from inside a session; the eval harness
   measures cost per run and per unit. Inside the skill the caps are proof attempts and loop rounds.

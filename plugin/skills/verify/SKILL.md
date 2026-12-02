@@ -108,9 +108,11 @@ mocked, ≥ 500 generated inputs incl. boundaries); outputs must be identical. R
 (record `extracted: false`).
 
 **1. Shared signature.** Write `units/<unit>/signature.md`: the pure core's inputs and output
-in integer units (minutes, cents), the interval convention (half-open), `now`/time-zone
-anchors as explicit inputs, valid input ranges, and the **Rust signature** the port will
-have (crate, module, function, types). Both agents and all statements use it.
+in integer units (minutes, cents), how interval inputs are represented (half-open),
+`now`/time-zone anchors as explicit inputs, valid input ranges, and the **Rust signature** the
+port will have (crate, module, function, types). Both agents and all statements use it, so it
+describes the interface only, never what the code decides: no thresholds, rounding, ordering,
+limits, or output bounds that follow from the rules. Those are what the agents have to find.
 
 **2. Context scout + packages.** Spawn `lean-proof:context-scout` with the unit, pure-core
 location and run dir; it returns code-side context (callees to depth 2, influencing files,
@@ -230,6 +232,7 @@ If the port exists, `lp ci install --crate <crate>` adds the proof workflow to t
 | only Agent 2 without a source (confidence low), counterexample | `unknown` | no proof; owner decides (the counterexample shows the difference) |
 | only Agent 2, no counterexample | `candidate` | continue → freeze → prove |
 | only Agent 2, not testable/decidable | `unknown` | no proof; owner review |
+| an item in a holding intended card's `assumed` list | `only_current` | proven with its card; owner confirms it (ADR-0001 rule 19) |
 
 ## When things go wrong
 - A step fails for tooling reasons: fix the setup, rerun the step, note it in `log.md`.
