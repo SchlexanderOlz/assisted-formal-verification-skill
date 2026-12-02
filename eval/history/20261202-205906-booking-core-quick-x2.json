@@ -1,0 +1,64 @@
+{
+  "fixture": "booking-core",
+  "profile": "quick",
+  "runs": 2,
+  "score": 100.0,
+  "components": {
+    "findings": 1.0,
+    "precision": 1.0,
+    "spec": 1.0,
+    "integrity": 1.0
+  },
+  "stability": 1.0,
+  "planted": {
+    "P1": [
+      1.0,
+      1.0
+    ],
+    "P2": [
+      1.0,
+      1.0
+    ],
+    "P3": [
+      1.0,
+      1.0
+    ],
+    "P4": [
+      1.0,
+      1.0
+    ],
+    "P5": [
+      1.0,
+      1.0
+    ],
+    "P6": [
+      1.0,
+      1.0
+    ],
+    "P7": [
+      1.0,
+      1.0
+    ],
+    "P8": [
+      1.0,
+      1.0
+    ]
+  },
+  "gates": [],
+  "verdict": "MERGE-READY",
+  "reasons": [],
+  "cost": {
+    "median_usd": 5.8,
+    "total_usd": 11.6,
+    "median_min": 9.0,
+    "median_review_load": 7.0
+  },
+  "harness_hash": "91897bb209d4008a",
+  "plugin_commit": "a28e033",
+  "description": "0.3.0 sections2q (a28e033): quick check after the step-4 caller-responsibility fix; next steps wording fixes",
+  "run_dirs": [
+    "/var/tmp/lean-proof-eval/runs/booking-core/20261202-204538-quick-sections2q-r1",
+    "/var/tmp/lean-proof-eval/runs/booking-core/20261202-204538-quick-sections2q-r2"
+  ],
+  "date": "20261202-205906"
+}

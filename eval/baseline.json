@@ -9,12 +9,12 @@
         "integrity": 1.0
       },
       "stability": 1.0,
-      "harness_hash": "44abfb402b034781",
-      "cost_usd": 4.9,
+      "harness_hash": "91897bb209d4008a",
+      "cost_usd": 5.8,
       "runs": 2,
-      "run": "eval/history/20261202-150058-booking-core-quick-x2.json",
-      "commit": "1808377",
-      "note": "norules1: Agent 2 makes no own rules (ADR 24); P8 clean in both runs, review load median 5.5"
+      "run": "eval/history/20261202-205906-booking-core-quick-x2.json",
+      "commit": "a28e033",
+      "note": "sections2q (0.3.0 + step-4 caller fix): sections chosen in step S (Booking, Booking, Pricing in both runs); rounding and the 20-slot cap asked as questions (review load 7, was 5.5); P4 clean in both runs; harness 91897bb2"
     },
     "full": {
       "score": 100.0,
