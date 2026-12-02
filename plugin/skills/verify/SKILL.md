@@ -45,8 +45,9 @@ Arguments: `$ARGUMENTS`
    assumes and what it does not cover.
 
 ## Tools
-- `lp` = `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/lp.py` (stdlib only). Run `lp --help` and
-  `lp <command> --help`. It creates runs, builds packages, validates every JSON you write,
+- `lp` = `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/lp.py` (stdlib only). Write the full command in
+  every Bash call (each call is a fresh shell: aliases and variables don't persist). Run
+  `lp --help` and `lp <command> --help`. It creates runs, builds packages, validates every JSON you write,
   classifies outcomes with the fixed table of spec §6, computes hashes, metrics and renders
   the review. Prefer it over hand-editing JSON; it fails loudly on schema errors — fix and rerun.
 - Role agents (spawn with the Agent tool, `subagent_type` as named):
