@@ -28,6 +28,7 @@ you, never as a guess. The authoritative spec is [`spec.md`](spec.md); additions
 | `--max-units N` | At most N entry functions from the selection (default 5). |
 | `--through-step N` | Stop after step N: 6 = findings only, 9 = frozen Lean spec, 14 = everything. |
 | `--careful` | Ask about every behaviour no source confirms. Default: you are asked only where a source and the code disagree; the rest is kept as the code does it and listed. Proofs are the same either way. |
+| `--answer "<unit>:<id> keep; <unit>:<id> change: …"` | Your answers to an earlier review's questions. Each is saved as a dated decision in `verification/decisions/`, which every later run reads, so nothing is asked twice. Answering in chat works the same way. |
 | `--no-interrupt` | Never stop to ask; everything for you goes into the review. |
 
 ## What happens
@@ -107,12 +108,15 @@ into an outcome. Mutation testing then checks that the tests of the full spec ca
 
 The frozen full spec is **the current behaviour plus the bug! fixes, nothing else**. Anything
 no source states (limits, order, rounding) stays as the code does it and goes to you as a
-question.
+question; your answer becomes a dated decision the next runs read.
 
 **Steps 7–14, proving.** The statements are written in Lean before the port exists, against a
 stub with the final signatures, and frozen by hash. They are checked twice: executed on the
 same inputs as the host code (each of which must satisfy the statement's precondition), and
-translated back into plain words by an agent that sees only the statement. Then the logic is
+translated back into plain words, with a one-sentence TL;DR, by an agent that sees only the
+statement. Each unit's Lean files live in a folder of its domain area
+(`Spec/<Section>/<Unit>/`, e.g. `Spec/Booking/CancellationFee/`); a repository from before
+sections is moved there on the next run, by a rename the hash lock checks. Then the logic is
 ported to Rust and proven through Charon and Aeneas, with no `sorry`: Lean itself confirms that
 every proof rests only on its three standard axioms. The Rust binding rejects any input outside
 the proven ranges. The old code is replaced only when the function's full spec is proven.
@@ -126,11 +130,15 @@ the proven ranges. The old code is replaced only when the function's full spec i
 | JSON formats, outcome table, hashes, metrics, review | `lp` (deterministic, `plugin/scripts/lp.py`) |
 | No `sorry` or added axiom, each proof proves its statement | `lp spec axioms` (Lean's own check) |
 | The proven range covers every host input; the binding rejects the rest | `lp evalcheck` (step 8), `lp unit set --port` (step 12) |
-| No `sorry`, spec unchanged, `Generated/` reproducible | `lp ci install` adds these checks to the host repo's CI |
+| No `sorry`, spec unchanged, `Generated/` reproducible, `PROOFS.md` current | `lp ci install` adds these checks to the host repo's CI |
 
 ## What you get
 
 - `.lean-proof/runs/<run>/review.md`. It contains:
+  - **your next steps** at the top: one numbered list, most important first, with the bugs to
+    fix, the questions to answer (and how), the sources to correct, and the one-sentence
+    summaries of what is proven to read; the final chat message repeats it;
+  - what is proven, each statement in plain words with its TL;DR;
   - the selection;
   - every item that needs you, grouped by outcome, with counterexamples and how to reproduce them;
   - conflicting sources;
@@ -140,7 +148,10 @@ the proven ranges. The old code is replaced only when the function's full spec i
   - metrics.
 - In the repository:
   - property tests (bug! ones as expected failures until fixed);
-  - `verification/` with the Lean project and the Rust core;
+  - `verification/` with the Lean project (by section) and the Rust core;
+  - `verification/PROOFS.md`: every statement by section, in one sentence, and whether Lean
+    proved it;
+  - `verification/decisions/`: your answers to earlier reviews;
   - the proof CI workflow.
 
 ## How the skill itself is measured

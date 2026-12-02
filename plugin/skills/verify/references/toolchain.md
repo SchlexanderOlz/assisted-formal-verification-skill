@@ -76,15 +76,17 @@ verification/
   lean/                 Lake project
     lakefile.toml  lean-toolchain  lake-manifest.json (commit it)  .gitignore
     Generated/          aeneas output, never edited by hand (DemoCore.lean)
-    Spec/               Lean-native models + statements `def X : Prop`, no proofs
-    Bridge/             proofs: @[step] specs and `theorem x : Spec.X`
+    Spec/<Section>/<Unit>/   Lean-native models + statements `def X : Prop`, no proofs
+    Bridge/<Section>/        proofs: @[step] specs and `theorem x : Spec.X` (lean-spec.md)
+  PROOFS.md             what is proven, by section (`lp spec index`; commit it)
 ```
 
 Name the core crate after the project (`demo_core`), never `core`. Aeneas uses the crate name as
 the Lean namespace, and `core.*` is where Aeneas models the Rust standard library.
 
-`Spec/` and `Bridge/` may contain subdirectories. For example, `Spec/Fees/Defs.lean` becomes
-module `Spec.Fees.Defs`, and the `globs = ["Spec.+"]` entries below pick it up (verified).
+`Spec/` and `Bridge/` contain one folder per section and unit. For example,
+`Spec/Billing/Fees/Defs.lean` is module `Spec.Billing.Fees.Defs`, and the `globs = ["Spec.+"]`
+entries below pick up every level (verified).
 
 ## Rust → LLBC → Lean
 

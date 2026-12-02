@@ -46,6 +46,14 @@ own that several entry functions use.
 Rank the candidates by criticality, evidence in the sources, and how small and pure the core
 is; select at most `--max-units` entry functions (default 5). The rest are the next candidates.
 
+Give every selected unit a **section**: the domain area its rules belong to, as the owner would
+name it (`Booking` for slot search and cancellation, `Pricing` for prices and discounts,
+`Shipping` for delivery rules). One PascalCase word; units of one area share it, a helper goes where
+its entry function is. Its Lean files go to `Spec/<Section>/<Unit>/` and `Bridge/<Section>/`
+(`lean-spec.md`), so the proofs of one area stay together as more units are added. A unit
+`verification/lean-proof.toml` already places keeps that section. Prefer the sections the
+repository already has (`lp spec layout`) over new ones.
+
 ## 3. Record
 Write `<run>/selection.json`, listing **every** candidate of `scope.json` with a decision and a
 one-line reason (the owner reads them in the review):
@@ -56,7 +64,7 @@ one-line reason (the owner reads them in the review):
   "max_units": 5,
   "candidates": [
     {"name": "f", "file": "src/a.ts", "lines": "10-40", "decision": "selected", "kind": "entry",
-     "reason": "computes the fee from the dated cancellation policy; pure"},
+     "section": "Booking", "reason": "computes the fee from the dated cancellation policy; pure"},
     {"name": "g", "file": "src/routes/a.ts", "decision": "skipped",
      "reason": "route: loads data and calls f; its check is a caller responsibility of f"}
   ]
@@ -64,6 +72,7 @@ one-line reason (the owner reads them in the review):
 ```
 
 Then `lp units apply --run <run>`: it checks the file (every selected function exists in its
-file, inside the scope, unique names, at most `max_units` entry functions), adds the units to
+file, inside the scope, unique names, a section each and the one the config already gives, at
+most `max_units` entry functions), adds the units with their sections to
 `verification/lean-proof.toml` and creates their unit directories. Log the selection in
 `log.md`. Continue with step 0 for every selected unit.

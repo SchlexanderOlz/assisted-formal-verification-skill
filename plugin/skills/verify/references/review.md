@@ -1,8 +1,12 @@
 # Step 14: review document and PR text
 
-`lp assemble` + `lp review` render `review.md` from the run files. Put your own text into
-`<run dir>/summary.md`; `lp review` places it right below the header, so re-rendering never loses
-it. A good summary has, in plain words: each finding with one concrete example, what the
+`lp assemble` + `lp review` render `review.md` from the run files. It opens with **Your next
+steps** (ADR-0001 rule 29): one numbered list of what the owner does now, most important first
+(bugs, questions, outdated sources, unproven statements, unexplained differences, the
+one-sentence summaries of what is proven to read, then your own items from `lp next add`), and
+how to answer. `lp review` prints the same list; your final message ends with it, word for word.
+Put your own text into `<run dir>/summary.md`; `lp review` places it below "What is proven", so
+re-rendering never loses it. A good summary has, in plain words: each finding with one concrete example, what the
 owner must confirm or decide, what was changed in the host repo (files, branch), and what was
 not run and why. Never edit `review.md` by hand.
 
@@ -22,17 +26,28 @@ Your job is also to make the inputs good enough that the rendered document needs
 - **Not run**: steps skipped because of `--through-step`, missing tools or caps.
 - **Proof check**: the header says what Lean's axiom check found. Run `lp spec axioms --run <run>`
   after the last change to the Lean files, or the review calls the proofs unconfirmed.
+- **TL;DR**: every back-translation has its one-sentence TL;DR below it (statements.json
+  `back_translation.tldr`, the back-translator's own words). The owner reads these first.
+- **Open questions**: an aspect no source decides is asked as a question; the owner answers
+  `<unit>:<id> keep` or `<unit>:<id> change: …`, and you record it with `lp decision add`
+  (SKILL.md, `--answer`). Write the question in the owner's words: the aspect, what the code
+  does, what the other reading assumed. Fix the wording in `matching.json` if needed.
+- **Your own steps**: whatever the owner has to do that `lp` can't see goes in with
+  `lp next add` before `lp review`: the pull request to review and merge (with its link), the
+  CI check to make required, a secret or toolchain to set up.
 
 ## PR text
 ```
+## Your next steps
+<the numbered list from `lp review`, word for word, with the answer line>
 ## What is proven
-<per unit: full functional spec proven / open; statements proven N of M>
+<per section and unit: full functional spec proven / open; statements proven N of M;
+ link to verification/PROOFS.md>
 ## What changed in behaviour
 <intended differences = fixed bugs, each with the counterexample>
-## Needs your decision
-<copy of the "Needs your decision" counts with a link to review.md>
 ## Spec-layer diff
-<list of statements with their back-translation, one line each>
+<one line per new or changed statement: its TL;DR; files moved into a section by
+ `lp spec move` listed once, as a rename>
 ## Open items
 <list; "none" if none>
 ```

@@ -11,6 +11,11 @@ the review lists each source, where it came from and why, and what was left out.
   vault, a shared drive) is snapshotted into the run by `lp sources add` itself.
 - `--source <connector>:<location>` (or such an entry in the config), e.g. `notes:Projects/Shop/decisions`:
   fetch that location through the connector as in section 3 and record it with `--given-by owner`.
+- `verification/decisions/`: the owner's answers to earlier reviews (`lp decision add`, one
+  dated file each). The scan lists it first with `"use": "always, --given-by owner"`; record it
+  every time: `lp sources add --run <run> --name decisions --path verification/decisions
+  --given-by owner --reason "the owner's answers to earlier reviews"`. A decision there is as
+  binding as any decision of the owner, and newer than the documents it answers.
 
 ## 2. The repository
 `lp sources scan --run <run>` lists candidate folders and files (docs, decisions, ADRs, legal

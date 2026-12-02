@@ -148,6 +148,41 @@ choices the plugin makes; each is general (not tied to a fixture) and can be rev
     charged as 4000, and a price of 2e9 (proven only up to 1e9) returned a number, all without
     an error.
 
+## Where proofs live and what the owner does next (added 2026-12-02, owner request after reviewing the first run on a real repository)
+27. **Sections.** A unit's Lean files live in a folder of its domain area:
+    `Spec/<Section>/<Unit>/{Defs,Statements}.lean` (`Statements/<Group>.lean` above about 12
+    statements), `Spec/<Section>/Common.lean` for definitions units of the section share, and
+    `Bridge/<Section>/<Unit>.lean`; namespaces follow the folders. The section is one
+    PascalCase word chosen in step S and kept in `verification/lean-proof.toml`. With two files
+    per unit in one flat folder, the owner saw no grouping by domain and expected it to get
+    worse with every unit. A repository from before sections is migrated by the next run with
+    `lp spec move`, a rename only: it runs when the spec layer matches its lock, renames the
+    namespaces in `Spec/` and `Bridge/`, re-stamps the hashes, updates the lock, and restores
+    everything unless the statements afterwards are exactly the old ones under their new names.
+    `lp spec freeze` refuses statements outside a section.
+28. **One index of what is proven.** `lp spec index` writes `verification/PROOFS.md`: every
+    statement by section and unit, its TL;DR, and whether Lean proved it (from Lean's axiom
+    check, not from what a run claims). CI fails when it is out of date. The review lives in the
+    run directory, which is not committed, so the repository had no lasting answer to "which
+    proofs do I have, and which should I look at".
+29. **The review ends in steps, questions are asked, answers are kept.** `review.md` opens with
+    "Your next steps": one numbered list of what the owner does now (bugs, questions, outdated
+    sources, unproven statements, unexplained differences, the full specs' TL;DRs to read, and
+    the main agent's own items such as the PR to merge), and the main agent ends its final
+    message with the same list. An aspect of the full spec no source decides is an open question
+    in every review mode; the proofs keep the code's behaviour until the owner answers. In the
+    first real run two such aspects were listed as "kept as the code does it" and the header
+    said "Items that need you: 0", so the owner found them only by reading the details. An
+    answer (`<unit>:<id> keep` or `change: …`) is stored by `lp decision add` as a dated file in
+    `verification/decisions/`, which every later run reads as a source the owner gave, so a
+    question is never asked twice.
+30. **A TL;DR below every back-translation.** The back-translator adds one sentence in everyday
+    words saying what the statement proves: at most 25 words, no brackets, symbols or code
+    names; `lp` rejects one that breaks this. It is the blind agent's sentence, so it says what
+    the statement says, not what it was meant to say. It stands below the full text in the doc
+    comment, in the review and in `PROOFS.md`; the owner found the full back-translations too
+    long to check quickly.
+
 ## Open
 - Token caps per unit (spec §11) can't be measured from inside a session; the eval harness
   measures cost per run and per unit. Inside the skill the caps are proof attempts and loop rounds.

@@ -1,7 +1,7 @@
 ---
 name: verify
 description: Formally verify critical pure business logic of a host codebase (e.g. TypeScript) within a repo scope. Selects the business-critical functions in the scope, lets two blind agents describe their current and intended behaviour, filters conflicts with property tests and mutation testing, freezes the agreed statements in Lean 4, ports the logic to a pure Rust core and proves it via Charon + Aeneas, and gives the owner one plain-language review document. Use when the user asks to formally verify, prove or lock down business logic with Lean, or runs /lean-proof:verify.
-argument-hint: "[scope path ...] [--unit name ...] [--source path|connector:location ...] [--no-connectors] [--max-units N] [--through-step N] [--careful] [--no-interrupt]"
+argument-hint: "[scope path ...] [--unit name ...] [--source path|connector:location ...] [--no-connectors] [--max-units N] [--through-step N] [--careful] [--answer \"<unit>:<id> keep|change: …\"] [--no-interrupt]"
 ---
 
 # lean-proof: verify
@@ -32,6 +32,13 @@ Arguments: `$ARGUMENTS`
   proof problems); behaviour no source mentions is kept as the code does it and only listed.
   Careful makes each of those a question too. The mode changes only who has to look: cards,
   outcomes, statements and proofs are the same (ADR-0001 rule 21). `lp init --careful` records it.
+- `--answer "<unit>:<id> keep; <unit>:<id> change: <what it should do>"`: the owner's answers to
+  the questions of an earlier review (also when they answer in chat). Before anything else,
+  record each with `lp decision add --run <run> --unit <unit> --outcome <id> --answer keep|change
+  [--text "<their words>"]`, where `<run>` is the run whose review they answered (its title names
+  it; ids are per run). Each becomes a dated decision of the owner in `verification/decisions/`.
+  Then run those units again (a new run): Agent 2 reads the decisions as a source the owner
+  gave, so `keep` turns the question into agreement and `change` into a bug! with its fix.
 - `--no-interrupt`: the owner is not available. Never stop to ask. Everything that needs the
   owner goes into the review document. This also counts as "the owner said to work without
   interruption" (spec §8).
@@ -46,7 +53,9 @@ Arguments: `$ARGUMENTS`
 2. **Spec layer** (`verification/lean/Spec/`): write or change it only during the initial
    run of a unit or when the owner explicitly asked. Unlock it with `lp spec unlock` at the
    start of such a run and `lp spec lock` at the end. Any other change: ask the owner first
-   (with `--no-interrupt`: record it as an open question instead).
+   (with `--no-interrupt`: record it as an open question instead). Two things change no
+   statement and are allowed in every run: `lp spec move` (puts a unit into its section, a
+   rename checked against the lock) and `lp spec stamp` (the plain-language doc comment).
 3. **Generated layer** is Aeneas output only. Never edit it by hand; regenerate.
 4. **Bridge** is yours: rewire it freely after refactors, never touch the spec to make a proof go through.
 5. **No `sorry`** (and no `admit`, no new `axiom`, no `native_decide`) in checked proofs:
@@ -94,6 +103,13 @@ Arguments: `$ARGUMENTS`
    (default on). Record each with `lp sources add` / `skip` / `connector`; Agent 2's package is
    built from this record and the review lists it.
 5. Initial run or explicit task → `lp spec unlock --run <run>`.
+6. **Layout** (every run that finds `verification/lean/Spec/`): `lp spec layout` lists each
+   unit's place. Run every command in its `todo` (`lp spec move --run <run> --unit <unit>
+   --section <Section>`), choosing `<Section>` where it says so: the domain area the unit
+   belongs to (`references/lean-spec.md`), the same for units of one area. Repositories from
+   before sections are migrated this way without asking; `lake build` must pass afterwards.
+   A statement whose doc comment has no `TL;DR:` line yet gets one: step 9 for that statement
+   (back-translator, compare, `lp spec stamp … --tldr`).
 
 ## Step S: from the scope to units (`references/scope.md`)
 Skip it when units were given. `lp scope --run <run>` lists every function in the scope's
@@ -106,9 +122,13 @@ split into loader + pure core in step 0. Not: routes and handlers that only wire
 together, data access, formatting, generic utilities. Callees of an entry function belong to
 its unit; a callee becomes a helper unit only if it holds a rule of its own that others use.
 At most `--max-units` entry functions, ranked by criticality, evidence in the sources and how
-small the pure core is. Write `<run>/selection.json` with **every** candidate (selected or
-skipped, one-line reason each), then `lp units apply --run <run>` creates the units. The review
-shows the selection, so the owner can correct it for the next run.
+small the pure core is. Give each selected unit its **section**: the domain area it belongs to,
+one PascalCase word (`Booking`, `Pricing`, `Billing`), shared by units of the same area and kept
+when `verification/lean-proof.toml` already names one. Write `<run>/selection.json` with
+**every** candidate (selected or skipped, one-line reason each), then `lp units apply --run <run>`
+creates the units (`unit.json` → `lean` names their folders and namespaces). With `--unit`,
+set the section of a unit the config doesn't place yet: `lp unit set <unit> --section <Section>`.
+The review shows the selection, so the owner can correct it for the next run.
 
 ## Pipeline per unit
 A unit is an entry function (needs a **full functional spec**) or a helper (single
@@ -156,9 +176,10 @@ and guarantee. Write `units/<unit>/matching.json` (format in `run-layout.md`):
   they differ in `full_spec_diffs` (`aspect`, `current`, `intended`, `source`). An aspect counts
   as intended only if a cited source states it (`source` = path, date, quote). Aspects Agent 2
   listed under `assumed`, or that rest only on a low-confidence card, have `source: null`:
-  there the **current behaviour stays** (it is the owner's call, via the only-Agent-1 card for
-  that rule; Agent 1 gives each rule its own card). Never supersede a current card for an
-  aspect without a source.
+  there the **current behaviour stays**, and `lp classify` asks the owner about the aspect as an
+  open question (in every review mode). When the aspect comes from an item of Agent 2's
+  `assumed` list, copy that item into `assumed`, so it is asked once. Agent 1 gives each rule its
+  own card. Never supersede a current card for an aspect without a source.
 - For each intended card without a relation: check (a) does it contradict a recorded decision
   or rule? Compare dates: a newer decision overrides an older doc, docstring, FAQ or site
   text. If it contradicts, cite the decision with its date (`contradicts`). Also decide
@@ -192,9 +213,12 @@ Below 0.80 → sharpen the full functional spec (more precise card, better gener
 again (counts as a loop round). Narrow properties are exempt.
 
 **7. Freeze the spec layer** (`references/lean-spec.md`). Write executable definitions
-(`Spec/<Unit>/Defs.lean`, Lean-native types, `#eval`-able, no import of generated code) and
-statements (`Spec/<Unit>/Statements.lean`, each a `def … : Prop` about the generated function
-named after the Rust signature of step 1). One statement per frozen card; the entry function
+(`Spec/<Section>/<Unit>/Defs.lean`, Lean-native types, `#eval`-able, no import of generated
+code) and statements (`Spec/<Section>/<Unit>/Statements.lean`, each a `def … : Prop` about the
+generated function named after the Rust signature of step 1), in the namespace
+`Spec.<Section>.<Unit>` (folders and namespaces as `unit.json` → `lean` gives them). Definitions
+two units of a section share go to `Spec/<Section>/Common.lean`; reuse another unit's frozen
+definitions by importing them, never by copying or moving them. One statement per frozen card; the entry function
 gets one full functional statement: the frozen full spec of step 5 (current behaviour plus the
 bug! fixes, nothing else) for every input that satisfies `validInput` (Defs.lean: exactly the
 valid ranges of `signature.md`). Record the statements in `units/<unit>/statements.json`. Run the
@@ -235,7 +259,9 @@ rests only on `propext`, `Classical.choice` and `Quot.sound` (no `sorry`, no axi
 emitted for an unmodelled std item, no `native_decide`). A statement that fails it is not
 proven: fix the proof or make it an open item. Run it again after any change to the Lean files
 (`lp validate` rejects a stale check). Unproven after the cap → `lp open-item add …` (outside
-the required build) and tell the owner in the review.
+the required build) and tell the owner in the review. Then `lp spec index` writes
+`verification/PROOFS.md`: every statement by section, its TL;DR and whether Lean proved it
+(commit it with the proofs; CI checks it is current).
 
 **12. Scoped comparison.** Old host core vs Rust (through the binding) on seeded inputs. Every
 difference must fall in an intended-difference region; anything else is an unexplained
@@ -253,9 +279,12 @@ review (and decisions outside the outcomes, such as deployment); mention the kep
 behaviours by count, not one by one. Then `lp assemble --run <run>` (builds `run.json`, computes metrics),
 `lp review --run <run>` (renders `review.md` with your summary on top) and `lp validate --run <run>`.
 If the port exists, `lp ci install --crate <crate>` adds the proof workflow to the host repo
-(spec §9: the owner makes it a required check).
-`lp spec lock`. Your final chat message: the path of `review.md`, a 5-line summary
-(outcome counts, bugs, open items, what needs the owner) — nothing else.
+(spec §9: the owner makes it a required check). Steps only you know about go into the owner's
+list before `lp review`: `lp next add --run <run> --what "…" --where "…" --how "…"` (the pull
+request to review and merge, the check to make required, a toolchain to install).
+`lp spec lock`. Your final chat message: one line with the path of `review.md` (and of
+`verification/PROOFS.md`), one line of counts (statements proven, bugs, questions, open items),
+then the "Your next steps" block exactly as `lp review` printed it — nothing else.
 
 ## Outcome table (spec §6, applied by `lp classify`)
 | Case | Outcome | Next |

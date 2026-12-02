@@ -44,6 +44,8 @@ jobs:
         run: env -u CI lake exe cache get && env -u CI lake build
       - name: Proofs rest only on Lean's standard axioms (no sorry, no added axiom, no native_decide)
         run: env -u CI python3 verification/tools/lean-proof/lp.py spec axioms
+      - name: verification/PROOFS.md lists what is proven now
+        run: env -u CI python3 verification/tools/lean-proof/lp.py spec index --check
       - name: Spec layer frozen, doc comments current, no sorry/axiom
         run: |
           python3 verification/tools/lean-proof/lp.py spec check

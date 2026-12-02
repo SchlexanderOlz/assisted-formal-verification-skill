@@ -2,13 +2,30 @@
 
 Layout inside the Lake project `verification/lean` (three Lean libraries, see `toolchain.md`):
 ```
-Spec/<Unit>/Defs.lean        executable definitions (Lean-native types), no Generated import
-Spec/<Unit>/Statements.lean  statements: `def <name> : Prop`, about the generated functions
-Generated/<Crate>.lean       Aeneas output (step 11; or a signature stub, see below)
-Bridge/<Unit>.lean           proofs: theorem <name>_holds : <name>
+Spec/<Section>/<Unit>/Defs.lean        executable definitions (Lean-native types), no Generated import
+Spec/<Section>/<Unit>/Statements.lean  statements: `def <name> : Prop`, about the generated functions
+Spec/<Section>/Common.lean             definitions several units of the section share (optional)
+Generated/<Crate>.lean                 Aeneas output (step 11; or a signature stub, see below)
+Bridge/<Section>/<Unit>.lean           proofs: theorem <name>_holds : <name>
+Bridge/<Section>/<Unit>/…              more proof files of a large unit (e.g. Lemmas.lean)
 ```
 Project setup, imports and naming of generated functions: `references/toolchain.md` and
 `references/aeneas-proving.md`.
+
+**Sections** (ADR-0001 rule 27). A section is a domain area: `Booking` holds slot search and
+cancellation rules, `Pricing` the price and discount rules, `Shipping` the delivery rules. One PascalCase
+word, chosen in step S and kept in `verification/lean-proof.toml`; `<Unit>` is the unit's name
+with its first letter upper-cased (`unit.json` → `lean` has the exact folders and namespaces).
+Namespaces follow the folders: `Spec.<Section>.<Unit>`, `Bridge.<Section>.<Unit>`.
+- A unit's statements, definitions and proofs stay in its own folder, so the owner finds a rule
+  where its domain is. A unit with more than about 12 statements splits them into
+  `Statements/<Group>.lean` (e.g. `Statements/Boundaries.lean`); each file is frozen like one.
+- A definition two units need goes to `Spec/<Section>/Common.lean` (namespace
+  `Spec.<Section>`) when it is written, never copied into both. A frozen definition stays
+  where it is: a later unit imports it from the other unit's `Defs.lean` (moving it would change
+  the hash of every statement that uses it).
+- A unit from before sections (`Spec/<Unit>/`) is moved with `lp spec move` (setup step 6 of
+  SKILL.md); never move files by hand.
 
 ## Step 7: write and freeze
 The owner reads these files: keep every line in `Spec/` at most 100 columns, comments
@@ -29,7 +46,7 @@ included (break long statements after `→` or `∧`, indent continuations).
   functional statement takes its precondition from it, and step 8 evaluates it on every input.
 
 `Statements.lean`:
-- `import Spec.<Unit>.Defs` and the generated module (`import Generated.<Crate>`).
+- `import Spec.<Section>.<Unit>.Defs` and the generated module (`import Generated.<Crate>`).
 - One `def <name> : Prop` per frozen card; for an entry function exactly one
   `<fn>_full_spec` of the form "for all valid inputs, the generated function returns `.ok r` and
   `r` (converted to Lean-native types) equals the reference function's result". The two forms
@@ -58,8 +75,8 @@ namespaces, so each unit may have its own `validInput`).
    200–1000 inputs are enough; include every boundary example.
 2. Write `units/<unit>/EvalCheck.lean`:
    ```lean
-   import Spec.<Unit>.Defs
-   open Spec.<Unit>   -- or the namespace of the definitions
+   import Spec.<Section>.<Unit>.Defs
+   open Spec.<Section>.<Unit>   -- or the namespace of the definitions
 
    -- `validInput` is a `def … : Prop`: this lets `decide` evaluate it (one binder per argument)
    instance (x : <input type>) : Decidable (validInput x) := by unfold validInput; infer_instance
