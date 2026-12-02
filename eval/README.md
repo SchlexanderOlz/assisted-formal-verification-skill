@@ -110,6 +110,10 @@ package) must each move exactly their target.
 python3 eval/harness/run.py --profile quick --units cancellationFee --label try1
 python3 eval/harness/run.py --profile quick --runs 2 --record "describe the change"   # verdict + eval/history/
 python3 eval/harness/run.py --profile quick --runs 2 --careful --label careful          # careful review mode
+python3 eval/harness/run.py --profile quick --runs 2 --intent-via-connector vault/decisions/ --label conn
+#   moves that intent folder out of the repo behind a local notes connector (notes_mcp.py, with unrelated
+#   notes around it): the planted bugs that rest on those decisions are only found if the skill searches
+#   connectors on its own
 python3 eval/harness/aggregate.py <run dir> [<run dir> ...]                          # verdict for existing runs
 python3 eval/harness/compare.py <before> <after>                                     # deltas of two results
 ```

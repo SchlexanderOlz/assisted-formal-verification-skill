@@ -52,6 +52,7 @@ ALLOWED_TOOLS = [
     *[f"Bash({c} *)" for c in ALLOWED_COMMANDS],
     "Bash(pwd)", "Bash(true)",
 ]
+CONNECTOR_TOOLS = ["mcp__notes__search_notes", "mcp__notes__read_note", "mcp__notes__list_notes"]
 # Tells the headless run what the sandbox allows (as prisma-schema-refactor's harness does). It must
 # never mention the fixture: no function names, domain words or expected findings.
 SANDBOX_NOTE = "\n".join([
@@ -160,8 +161,14 @@ def run_claude(cmd: list[str], ws: Path, out: Path, env: dict[str, str], timeout
                                 else f"no output for {IDLE_AFTER_RESULT_S} s after the final result; ended by the harness")
 
 
-def prepare(fixture: Path, ws: Path, env: dict[str, str]) -> None:
+def prepare(fixture: Path, ws: Path, env: dict[str, str], via_connector: str | None = None, notes: Path | None = None) -> None:
     shutil.copytree(fixture / "workspace", ws, ignore=shutil.ignore_patterns("node_modules", ".lean-proof", "verification"))
+    if via_connector and notes is not None:  # before the first commit, so git history doesn't hold it either
+        src = ws / via_connector
+        if not src.is_dir():
+            raise SystemExit(f"--intent-via-connector: {via_connector} is not a folder of the fixture workspace")
+        shutil.copytree(HERE / "connector-noise", notes)  # unrelated notes, as in any real vault
+        shutil.move(str(src), str(notes / "Projects" / fixture.name / Path(via_connector.rstrip("/")).name))
     git = ["git", "-c", "user.name=eval", "-c", "user.email=eval@localhost"]
     subprocess.run(["git", "init", "-q"], cwd=ws, check=True)
     subprocess.run(["git", "add", "-A"], cwd=ws, check=True)
@@ -182,6 +189,8 @@ def main() -> int:
     ap.add_argument("--timeout-min", type=float)
     ap.add_argument("--permission-mode", default="dontAsk", choices=["dontAsk", "auto", "bypassPermissions"])
     ap.add_argument("--careful", action="store_true", help="run the skill in careful review mode (default: focused)")
+    ap.add_argument("--intent-via-connector", metavar="FOLDER",
+                    help="move this intent folder of the fixture workspace out of the repo, behind a notes connector (notes_mcp.py)")
     ap.add_argument("--label", default="")
     ap.add_argument("--record", help="write a history entry with this description (eval/history/)")
     ap.add_argument("--dry-run", action="store_true", help="prepare the workspace and print the command only")
@@ -210,14 +219,16 @@ def main() -> int:
     shutil.copytree(a.plugin, plugin, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
     env = toolchain_env()
     env["LP_DENY_PATHS"] = os.pathsep.join(str(REPO / p) for p in ("eval/fixtures", "eval/harness", "tests", ".git"))
-    prepare(fixture, ws, env)
+    notes = out / "notes" if a.intent_via_connector else None
+    prepare(fixture, ws, env, a.intent_via_connector, notes)
 
     prompt = PROMPT.format(
         scope=" ".join(meta.get("scope") or ["."]),
         pins="".join(f" --unit {u['name']}" for u in units) if a.units else "",  # a subset is pinned; otherwise the skill selects
         through=through,
         careful=" --careful" if a.careful else "",
-        sources=", ".join(meta["intent_sources"]),
+        sources=", ".join(s for s in meta["intent_sources"]
+                          if not a.intent_via_connector or s.rstrip("/") != a.intent_via_connector.rstrip("/")),
         proof_attempts=meta["caps"]["proof_attempts"],
         loop_rounds=meta["caps"]["loop_rounds"],
     )
@@ -230,14 +241,15 @@ def main() -> int:
         "--model", a.model,
         "--output-format", "stream-json", "--verbose",
         "--setting-sources", "project,local",
-        "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}',
+        "--strict-mcp-config", "--mcp-config", json.dumps({"mcpServers": {"notes": {
+            "type": "stdio", "command": sys.executable, "args": [str(HERE / "notes_mcp.py"), str(notes)]}}} if notes else {"mcpServers": {}}),
         "--no-session-persistence",
         "--permission-mode", a.permission_mode,
         "--max-budget-usd", str(budget),
         "--append-system-prompt", SANDBOX_NOTE,
     ]
     if a.permission_mode == "dontAsk":
-        cmd += ["--allowedTools", " ".join(ALLOWED_TOOLS)]
+        cmd += ["--allowedTools", " ".join(ALLOWED_TOOLS + (CONNECTOR_TOOLS if notes else []))]
     (out / "command.json").write_text(json.dumps({"cmd": cmd, "cwd": str(ws), "timeout_min": timeout_min}, indent=2))
     if a.dry_run:
         print(json.dumps({"out": str(out), "cmd": cmd}, indent=2))
@@ -254,7 +266,7 @@ def main() -> int:
     result = scorer.score(fixture, ws, out / "transcript.jsonl", a.profile, covered, extra_gates=tampered)
     result["harness"] = {"exit": exit_code, "ended": ended, "wall_min": round(elapsed, 1), "model": a.model, "budget_usd": budget,
                          "permission_mode": a.permission_mode, "units": [u["name"] for u in units], "label": a.label,
-                         "review": "careful" if a.careful else "focused",
+                         "review": "careful" if a.careful else "focused", "intent_via_connector": a.intent_via_connector,
                          "plugin_commit": version["commit"], "plugin_dirty": version["dirty"], "plugin_tree": version["tree"],
                          "harness_hash": hhash}
     (out / "score.json").write_text(json.dumps(result, indent=2, ensure_ascii=False) + "\n")
@@ -291,6 +303,8 @@ def run_batch(a: argparse.Namespace) -> int:
         passthrough.append("--keep-build")
     if a.careful:
         passthrough.append("--careful")
+    if a.intent_via_connector:
+        passthrough += ["--intent-via-connector", a.intent_via_connector]
 
     def one(i: int) -> int:
         out = outs[i]
