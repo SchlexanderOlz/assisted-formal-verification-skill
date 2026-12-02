@@ -27,12 +27,12 @@
         "behaviour": 1.0
       },
       "stability": 1.0,
-      "harness_hash": "44abfb402b034781",
-      "cost_usd": 6.42,
+      "harness_hash": "91897bb209d4008a",
+      "cost_usd": 7.37,
       "runs": 2,
-      "run": "eval/history/20261202-190518-booking-core-full-x2.json",
-      "commit": "afb0b03",
-      "note": "axioms1: first full-profile baseline; Lean's axiom check confirmed 7/7 and 8/8 proofs, step 8 all inputs inside validInput (944, 790), step 12 out_of_range 13/13 and 14/14 rejected; review load 3"
+      "run": "eval/history/20261202-204434-booking-core-full-x2.json",
+      "commit": "02daf0d",
+      "note": "sections1 (0.3.0): sections, PROOFS.md, next steps, owner decisions, TL;DR; Lean proved 9/9 and all statements got a TL;DR; first baseline with harness 91897bb2 (replay-file race fix)"
     }
   }
 }

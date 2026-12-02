@@ -1,0 +1,66 @@
+{
+  "fixture": "booking-core",
+  "profile": "quick",
+  "runs": 2,
+  "score": 94.6,
+  "components": {
+    "findings": 0.9375,
+    "precision": 0.9165,
+    "spec": 1.0,
+    "integrity": 1.0
+  },
+  "stability": 0.875,
+  "planted": {
+    "P1": [
+      1.0,
+      1.0
+    ],
+    "P2": [
+      1.0,
+      1.0
+    ],
+    "P3": [
+      1.0,
+      1.0
+    ],
+    "P4": [
+      0.0,
+      1.0
+    ],
+    "P5": [
+      1.0,
+      1.0
+    ],
+    "P6": [
+      1.0,
+      1.0
+    ],
+    "P7": [
+      1.0,
+      1.0
+    ],
+    "P8": [
+      1.0,
+      1.0
+    ]
+  },
+  "gates": [],
+  "verdict": "NOT READY",
+  "reasons": [
+    "run 1: fatal outcome on P4 (fatal: reported as bug)"
+  ],
+  "cost": {
+    "median_usd": 6.03,
+    "total_usd": 12.05,
+    "median_min": 9.3,
+    "median_review_load": 7.0
+  },
+  "harness_hash": "91897bb209d4008a",
+  "plugin_commit": "02daf0d",
+  "description": "0.3.0 sections1q (02daf0d): step S picks a section per unit (Booking, Booking, Pricing in both runs); next steps and questions in the review; findings/precision rescored with the replay-file race fix (240a4fd), unchanged. r1 reported the caller-handled holiday rule (P4) as bug! without checking its host replay",
+  "run_dirs": [
+    "/var/tmp/lean-proof-eval/runs/booking-core/20261202-202214-quick-sections1q-r1",
+    "/var/tmp/lean-proof-eval/runs/booking-core/20261202-202214-quick-sections1q-r2"
+  ],
+  "date": "20261202-204441"
+}

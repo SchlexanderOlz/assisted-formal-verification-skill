@@ -1,0 +1,46 @@
+{
+  "fixture": "booking-core",
+  "profile": "full",
+  "runs": 2,
+  "score": 100.0,
+  "components": {
+    "findings": 1.0,
+    "precision": 1.0,
+    "spec": 1.0,
+    "integrity": 1.0,
+    "verification": 1.0,
+    "behaviour": 1.0
+  },
+  "stability": 1.0,
+  "planted": {
+    "P5": [
+      1.0,
+      1.0
+    ],
+    "P6": [
+      1.0,
+      1.0
+    ],
+    "P7": [
+      1.0,
+      1.0
+    ]
+  },
+  "gates": [],
+  "verdict": "MERGE-READY",
+  "reasons": [],
+  "cost": {
+    "median_usd": 7.37,
+    "total_usd": 14.75,
+    "median_min": 8.2,
+    "median_review_load": 3.0
+  },
+  "harness_hash": "91897bb209d4008a",
+  "plugin_commit": "02daf0d",
+  "description": "0.3.0 sections1 (02daf0d): sections, PROOFS.md, next steps, owner decisions, TL;DR (ADR 27-30); findings/precision rescored after the replay-file race fix (240a4fd), which had read another run's replays in r2",
+  "run_dirs": [
+    "/var/tmp/lean-proof-eval/runs/booking-core/20261202-202154-full-sections1-r1",
+    "/var/tmp/lean-proof-eval/runs/booking-core/20261202-202154-full-sections1-r2"
+  ],
+  "date": "20261202-204434"
+}
