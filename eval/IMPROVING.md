@@ -16,7 +16,7 @@ fixture. One iteration:
      obvious cases; you enforce the rest);
    - prefer mechanisms (a script check, a schema field, a guard) over more prose;
    - if a rule is new relative to `docs/spec.md`, record it in `docs/adr/`.
-4. **Re-measure.** Same profile and units. LLM runs are noisy: a change counts as an
+4. **Re-measure.** Same profile and units; `python3 eval/harness/compare.py <before> <after>` shows the deltas. LLM runs are noisy: a change counts as an
    improvement when the score rises by more than the noise (≈ 5 points on one run) or when
    the targeted planted item flips without others getting worse. When in doubt, run twice.
 5. **Keep or revert.** Keep: commit the change together with `eval/history/<…>.json`
