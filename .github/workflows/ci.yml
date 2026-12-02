@@ -1,0 +1,39 @@
+name: ci
+
+# Deterministic checks on every push and PR. Free: no LLM calls.
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: astral-sh/setup-uv@v10
+      - name: Install fixture dependencies
+        run: |
+          for d in eval/fixtures/*/workspace eval/fixtures/*/ground-truth; do
+            (cd "$d" && npm ci --no-audit --no-fund)
+          done
+      - name: Fixture self-tests (host tests green, planted bugs reproduce, all differences explained)
+        run: |
+          for f in eval/fixtures/*; do
+            (cd "$f/workspace" && npm test)
+            (cd "$f/ground-truth" && npx tsx check.ts selftest > /tmp/selftest.json && python3 -c "import json; d=json.load(open('/tmp/selftest.json')); print(d['counts']); assert d['ok'], d['problems']")
+          done
+      - name: Unit tests (lp, guard hook, scorer on golden runs)
+        run: uv run --with pytest python -m pytest tests -q
+      - name: Anti-overfitting lint (no fixture knowledge in the plugin)
+        run: python3 eval/harness/leakcheck.py
+      - name: Validate plugin and marketplace manifests
+        run: |
+          npm install -g @anthropic-ai/claude-code@2.1.334
+          claude plugin validate plugin
+          claude plugin validate .

@@ -1,0 +1,91 @@
+name: eval
+
+# Runs the skill with Claude on the trial fixture and scores it (accuracy rating 0-100).
+# Costs money: runs only on manual dispatch, on PRs labelled `eval`, and weekly.
+# Needs one repository secret: CLAUDE_CODE_OAUTH_TOKEN (from `claude setup-token`) or ANTHROPIC_API_KEY.
+on:
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: quick (steps 0-6), front (0-9), full (0-14)
+        default: quick
+        type: choice
+        options: [quick, front, full]
+      units:
+        description: comma-separated subset of units (empty = all)
+        default: ""
+      model:
+        description: model of the orchestrator
+        default: opus
+  pull_request:
+    types: [labeled, synchronize]
+  schedule:
+    - cron: "17 3 * * 1"
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: eval-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  eval:
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'eval')
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    env:
+      PROFILE: ${{ inputs.profile || 'quick' }}
+      UNITS: ${{ inputs.units || '' }}
+      MODEL: ${{ inputs.model || 'opus' }}
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: astral-sh/setup-uv@v10
+      - name: Check credentials
+        run: |
+          if [ -z "$CLAUDE_CODE_OAUTH_TOKEN" ] && [ -z "$ANTHROPIC_API_KEY" ]; then
+            echo "::error::Set the CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY repository secret to run evals."; exit 1
+          fi
+      - name: Install Claude Code
+        run: npm install -g @anthropic-ai/claude-code@2.1.334
+      - name: Cache Lean/Aeneas/Charon toolchain
+        if: env.PROFILE != 'quick'
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.elan
+            ~/.cache/lean-proof-toolchain
+          key: lean-proof-toolchain-${{ hashFiles('toolchain/versions.env') }}
+      - name: Install toolchain
+        if: env.PROFILE != 'quick'
+        run: bash toolchain/install.sh
+      - name: Install fixture dependencies
+        run: (cd eval/fixtures/booking-core/ground-truth && npm ci --no-audit --no-fund)
+      - name: Run and score the skill
+        run: |
+          python3 eval/harness/run.py --fixture booking-core --profile "$PROFILE" --model "$MODEL" ${UNITS:+--units "$UNITS"} --label ci
+          RUN=$(ls -d eval/runs/booking-core/*-ci | tail -1)
+          echo "RUN=$RUN" >> "$GITHUB_ENV"
+          cat "$RUN/summary.md" >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload run (workspace, transcript, score)
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: eval-${{ env.PROFILE }}-${{ github.run_id }}
+          path: |
+            ${{ env.RUN }}
+            !${{ env.RUN }}/workspace/node_modules
+          retention-days: 30
+      - name: Comment on the PR
+        if: github.event_name == 'pull_request' && always() && env.RUN != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh pr comment ${{ github.event.pull_request.number }} --body-file "$RUN/summary.md"
+      - name: Gate (no failed gates, no regression below the baseline)
+        run: python3 eval/harness/gate.py --score "$RUN/score.json"

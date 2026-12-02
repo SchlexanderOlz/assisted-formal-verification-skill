@@ -1,0 +1,74 @@
+# Steps 7–9: the spec layer
+
+Layout inside the Lake project `verification/lean` (library `<Lib>`, default `Verification`):
+```
+<Lib>/Spec/<Unit>/Defs.lean        executable definitions (Lean-native types), no Generated import
+<Lib>/Spec/<Unit>/Statements.lean  statements: `def <name> : Prop`, about the generated functions
+<Lib>/Generated/…                  Aeneas output (step 11; or a signature stub, see below)
+<Lib>/Bridge/<Unit>.lean           proofs: theorem <name>_holds : <name>
+```
+Project setup, imports and naming of generated functions: `references/toolchain.md` and
+`references/aeneas-proving.md`.
+
+## Step 7: write and freeze
+`Defs.lean`:
+- Lean-native types only: `Nat`, `Int`, `Bool`, `List`, `Option`, small `structure`s with
+  `deriving Repr, BEq, DecidableEq`. No `Float`. No `partial def` (proofs need it total);
+  recursion on lists or `Nat` fuel with an explicit bound.
+- One **reference function** per entry function that computes the full intended output
+  (bug! fixed, everything else as agreed), written from the cards, plus small predicates for
+  the single properties. Keep it close to how a person would state the rule, not to how the
+  host code is structured.
+- Everything must be computable with `#eval`.
+
+`Statements.lean`:
+- `import <Lib>.Spec.<Unit>.Defs` and the generated module.
+- One `def <name> : Prop` per frozen card; for an entry function exactly one
+  `<fn>_full_spec` of the form "for all valid inputs, the generated function returns `.ok r` and
+  `r` (converted to Lean-native types) equals the reference function's result".
+- Valid-input preconditions exactly as in `signature.md` (ranges that keep the arithmetic
+  within the Rust types).
+- No `variable`, no `sorry`, no proofs in the spec layer.
+
+Before the port exists, make the statements typecheck against a **signature stub**: a Rust
+crate with the final signatures and bodies `panic!()`, run through Charon + Aeneas into
+`Generated/`. Regenerate from the real port in step 11; the statements don't change.
+
+Then `lp spec unlock` (if not yet), `lp spec freeze`. The lock records one hash per statement
+covering the statement and every spec-layer definition it uses.
+
+## Step 8: `#eval` consistency check
+1. Dump the step-5 inputs: a small vitest/tsx script that replays the same seeded generators
+   (same seed) and writes `units/<unit>/evalcheck.expected.json` as
+   `[{"i", "input", "expected", "region"}]` (see `run-layout.md`). `expected` = host core
+   output; inside a bug! region the intended value and `region` = the outcome id.
+   200–1000 inputs are enough; include every boundary example.
+2. Write `units/<unit>/EvalCheck.lean`:
+   ```lean
+   import <Lib>.Spec.<Unit>.Defs
+   open <Lib>.Spec.<Unit>   -- or the namespace of the definitions
+
+   def cases : List (Nat × <input type>) := [(0, …), (1, …)]   -- generated from the JSON
+
+   #eval do
+     for (i, x) in cases do
+       IO.println s!"\{\"i\": {i}, \"out\": {toJsonish (reference x)}}"
+   ```
+   (render the output exactly like the JSON `expected` values: numbers as numbers, lists as
+   `[…]`, strings quoted).
+3. `lp evalcheck --unit <unit> --lean-file units/<unit>/EvalCheck.lean --expected units/<unit>/evalcheck.expected.json`
+   Any mismatch → fix `Defs.lean` (off-by-one, half-open vs closed, rounding) → step 7 again.
+   Record `"eval_check": "pass"` in statements.json.
+
+## Step 9: back-translation
+`lp package --unit <unit> --role backtranslate --statement <name>` builds a package with only the
+statement and the definitions it uses (doc comments stripped). Spawn
+`lean-proof:back-translator` with that path; save its JSON to
+`units/<unit>/backtranslation/<name>.json`. Compare with the source card(s):
+- precondition, guarantee and every boundary must say the same;
+- recompute the translator's examples with the card's wording: same results?
+
+Mismatch → the statement says something else than the card: rewrite (step 7). Match → write
+the plain-language text (precondition + guarantee + not covered) to a file and
+`lp spec stamp --statement <name> --text-file <file>`. Doc comments don't change the hash, so no
+re-freeze is needed. `lp spec check` must report "spec layer ok" at the end.

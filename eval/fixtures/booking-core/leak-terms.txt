@@ -1,0 +1,19 @@
+# Terms that only make sense for the booking-core fixture. They must never appear in plugin/.
+findFreeSlots
+cancellationFee
+priceFor
+\bsalon\b
+haircut
+\bcleanup\b
+\bcleaning\b
+disinfect
+closing time
+holiday
+loyalty
+1440
+\b48[- ]?hours?\b
+\b24[- ]?hours?\b
+half a cent
+half[- ]cent
+\b20 slots\b
+booking page

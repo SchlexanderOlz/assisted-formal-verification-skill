@@ -28,7 +28,32 @@ FILE_TOOLS = {"Read": "file_path", "Edit": "file_path", "Write": "file_path", "M
 WRITE_TOOLS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
 
 
+_LOG: dict = {}
+
+
+def log(decision: str, reason: str = "") -> None:
+    """Append one line to .lean-proof/guard.log (only inside projects that use lean-proof).
+
+    Subagent calls are always logged, main-session calls only when blocked. The eval harness
+    uses the log to check that blindness was actually enforced.
+    """
+    if not _LOG or (not _LOG.get("agent_type") and decision == "allow"):
+        return
+    root = find_root(_LOG["cwd"])
+    state = os.path.join(root, ".lean-proof")
+    if not os.path.isdir(state):
+        return
+    try:
+        import time
+
+        with open(os.path.join(state, "guard.log"), "a", encoding="utf-8") as fh:
+            fh.write(json.dumps({"ts": time.time(), "agent_type": _LOG.get("agent_type"), "agent_id": _LOG.get("agent_id"), "tool": _LOG.get("tool"), "paths": _LOG.get("paths"), "decision": decision, "reason": reason[:200]}) + "\n")
+    except OSError:
+        pass
+
+
 def decide(decision: str, reason: str) -> None:
+    log(decision, reason)
     print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": decision, "permissionDecisionReason": reason}}))
     sys.exit(0)
 
@@ -160,11 +185,14 @@ def main() -> None:
     inp = data.get("tool_input") or {}
     cwd = data.get("cwd") or os.getcwd()
     role = role_of(data.get("agent_type") or "")
+    _LOG.update({"agent_type": data.get("agent_type"), "agent_id": data.get("agent_id"), "tool": tool, "cwd": cwd,
+                 "paths": target_paths(tool, inp, cwd) or ([inp.get("command", "")[:200]] if tool == "Bash" else [inp.get("url", "")] if tool == "WebFetch" else [])})
     if role in ("current", "intended", "backtranslate"):
         check_blind(role, tool, inp, cwd)
     elif role == "scout":
         check_scout(tool, inp, cwd)
     check_layers(tool, inp, cwd)
+    log("allow")
     sys.exit(0)
 
 
