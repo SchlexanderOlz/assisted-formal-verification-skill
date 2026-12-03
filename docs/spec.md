@@ -1,6 +1,6 @@
 # Lean proof skill: specification v2 (build-ready)
 
-> Copied on 2026-12-02 from the owner's vault note `Efforts/lean-proof-skill/notes/spec-v2`
+> Copied on 2026-12-02 from the owner's design notes
 > (3 review rounds, all owner decisions applied). This copy is the authoritative spec inside
 > the repo. Where the implementation adds a rule the spec leaves open, it is recorded in
 > `docs/adr/` and marked "extension" in the skill.
