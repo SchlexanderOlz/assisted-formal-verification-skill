@@ -121,3 +121,7 @@ How to improve the skill without overfitting it: [`eval/IMPROVING.md`](eval/IMPR
 Version 0.3.0. Verified end to end on the eval fixtures and tried on one production codebase.
 Proofs cover pure functions only: anything async, database or HTTP stays in the host and is
 listed in the review as not covered.
+
+## License
+
+[MIT](LICENSE)

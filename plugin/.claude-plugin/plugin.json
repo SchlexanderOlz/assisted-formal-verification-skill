@@ -4,6 +4,6 @@
   "description": "Decide what must always hold for critical pure business logic with two blind agents, port it to a pure Rust core and prove it in Lean 4 via Charon + Aeneas.",
   "author": { "name": "Alexander Scholz" },
   "repository": "https://github.com/SchlexanderOlz/assisted-formal-verification-skill",
-  "license": "UNLICENSED",
+  "license": "MIT",
   "keywords": ["lean4", "aeneas", "charon", "formal-verification", "property-testing", "rust"]
 }
